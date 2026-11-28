@@ -4442,11 +4442,15 @@ def buku_matriks_k1(lembar):
     Kode di luar kolom resmi (kode umum T1/T2/T3, T3.4, dst.) tidak boleh
     hilang diam-diam: kolomnya ditambahkan SESUDAH Jumlah, supaya kolom A s.d.
     Jumlah tetap persis format Kementerian.
+
+    Lembar pertama "REKAP" menjumlahkan semua lembar: banyak berkas per kode
+    tipologi per lembar (tahun), plus baris TOTAL.
     """
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, Side
 
     huruf = Font(name="Calibri", size=12)
+    tebal = Font(name="Calibri", size=12, bold=True)
     tengah = Alignment(horizontal="center", vertical="center")
     tipis = Side(style="thin")
     garis = Border(left=tipis, right=tipis, top=tipis, bottom=tipis)
@@ -4459,9 +4463,21 @@ def buku_matriks_k1(lembar):
     kepala = KEPALA_MATRIKS_K1 + [k + (" (tanpa sub-kode)" if "." not in k else "")
                                   for k in kode_lain]
 
+    semua_kode = KOLOM_MATRIKS_TIPOLOGI + kode_lain
+    rekap = []
     buku = Workbook()
     buku.remove(buku.active)
     for nama, baris in lembar:
+        hitung = {k: 0 for k in semua_kode}
+        tanpa = ganda = 0
+        for r in baris:
+            kode = kode_baris(r)
+            for k in kode:
+                hitung[k] += 1
+            tanpa += not kode
+            ganda += len(kode) > 1
+        rekap.append((nama, len(baris), hitung, tanpa, ganda))
+
         ls = buku.create_sheet(nama[:31])
         ls.append(kepala)
         for no, r in enumerate(baris, start=1):
@@ -4489,6 +4505,27 @@ def buku_matriks_k1(lembar):
         ls.freeze_panes = "A2"
     if not buku.sheetnames:
         buku.create_sheet("Matriks K1").append(KEPALA_MATRIKS_K1)
+    else:
+        ada_ganda = any(g for *_, g in rekap)
+        lr = buku.create_sheet("REKAP", 0)
+        lr.append(["Tahun", "Jumlah Berkas"] + kepala[6:6 + len(KOLOM_MATRIKS_TIPOLOGI)]
+                  + kepala[len(KEPALA_MATRIKS_K1):] + ["Tanpa Tipologi"]
+                  + (["Berkas >1 Tipologi"] if ada_ganda else []))
+        for nama, n, hitung, tanpa, ganda in rekap:
+            lr.append([int(nama) if nama.isdigit() else nama, n]
+                      + [hitung[k] for k in semua_kode] + [tanpa] + ([ganda] if ada_ganda else []))
+        lr.append(["TOTAL"] + [sum(lr.cell(row=i, column=c).value for i in range(2, lr.max_row + 1))
+                               for c in range(2, lr.max_column + 1)])
+        for i, deret in enumerate(lr.iter_rows(), start=1):
+            for sel in deret:
+                sel.font = tebal if i in (1, lr.max_row) else huruf
+                sel.alignment, sel.border = tengah, garis
+        lr.row_dimensions[1].height = 29.4
+        lr.column_dimensions["A"].width = 12
+        lr.column_dimensions["B"].width = 15
+        for c in range(len(KOLOM_MATRIKS_TIPOLOGI) + 3, lr.max_column + 1):
+            lr.column_dimensions[lr.cell(row=1, column=c).column_letter].width = 19
+        lr.freeze_panes = "C2"
     buku.active = 0
     wadah = io.BytesIO()
     buku.save(wadah)
