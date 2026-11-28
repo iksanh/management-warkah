@@ -4175,6 +4175,55 @@ async def opname_setujui_tipologi(request: Request):
     return JSONResponse({"ok": True, "disetujui": disetujui})
 
 
+AKSI_TIPOLOGI_MASSAL = "Tetapkan tipologi tunggal opname fisik residu"
+BATAS_TIPOLOGI_MASSAL = 500
+
+
+async def opname_tipologi_massal(request: Request):
+    """Admin: tetapkan tipologi banyak baris opname sekaligus.
+
+    Body JSON {"perubahan": [{"id", "lama", "baru"}, ...]}. Hanya kolom
+    tipologi yang diubah, dan hanya bila tipologi baris itu SAAT INI masih
+    sama persis dengan "lama" -- supaya isian petugas yang masuk sesudah
+    daftar perubahan disusun tidak tertimpa. Nilai lama -> baru dicatat di
+    log_aktivitas per baris, jadi tipologi asli tidak hilang.
+    """
+    if not is_admin(request):
+        return JSONResponse({"ok": False, "pesan": "Hanya Admin."}, status_code=403)
+    try:
+        perubahan = (await request.json())["perubahan"]
+        assert isinstance(perubahan, list) and len(perubahan) <= BATAS_TIPOLOGI_MASSAL
+    except Exception:
+        return JSONResponse({"ok": False, "pesan": "Format perubahan tidak sah (maks %d baris)."
+                             % BATAS_TIPOLOGI_MASSAL}, status_code=400)
+    kon = db.sambung()
+    sah = {t["kode"] for t in kon.execute("SELECT kode FROM tipologi")}
+    siapa = petugas_aktif(request)
+    diubah, dilewati = 0, []
+    for p in perubahan:
+        rid = p.get("id")
+        lama = (p.get("lama") or "").strip()
+        baru = (p.get("baru") or "").strip()
+        r = kon.execute("SELECT id, sumber, tahun, tipologi, bidang_id, nomor_hak, nomor_berkas "
+                        "FROM residu WHERE id = ?", (rid,)).fetchone()
+        if r is None or r["sumber"] != SUMBER_OPNAME:
+            dilewati.append({"id": rid, "alasan": "bukan baris opname"})
+        elif baru not in sah:
+            dilewati.append({"id": rid, "alasan": "kode baru tidak dikenal"})
+        elif (r["tipologi"] or "").strip() != lama:
+            dilewati.append({"id": rid, "alasan": "tipologi sudah berubah sejak dibaca"})
+        elif lama != baru:
+            kon.execute("UPDATE residu SET tipologi = ?, diubah_oleh = ?, diubah_pada = ? "
+                        "WHERE id = ?", (baru, siapa or None, sekarang(), rid))
+            tulis_log(kon, siapa, "%s %s" % (AKSI_TIPOLOGI_MASSAL, r["tahun"]), r["bidang_id"],
+                      "nomor hak %s: %s -> %s" % (r["nomor_hak"] or r["nomor_berkas"] or "-",
+                                                  lama or "(kosong)", baru))
+            diubah += 1
+    kon.commit()
+    kon.close()
+    return JSONResponse({"ok": True, "diubah": diubah, "dilewati": dilewati})
+
+
 def muat_kecuali(kon):
     """Aturan pengecualian skor Admin, plus baris log yang harus dilewati.
 
@@ -4850,6 +4899,7 @@ rute = [
     Route("/opname/export.xlsx", opname_export_xlsx),
     Route("/opname/cari.json", opname_cari_json),
     Route("/opname/cek-tipologi", opname_cek_tipologi, methods=["POST"]),
+    Route("/opname/tipologi-massal", opname_tipologi_massal, methods=["POST"]),
     Route("/opname/rekap", opname_rekap_petugas),
     Route("/opname/rekap.json", opname_rekap_json),
     Route("/opname/rekap/filter-kualitas", opname_filter_kualitas_toggle, methods=["POST"]),
