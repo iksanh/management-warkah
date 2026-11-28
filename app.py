@@ -4502,9 +4502,15 @@ def jawab_xlsx(isi, nama_berkas):
 
 
 async def opname_export_xlsx(request: Request):
-    """Unduh Matriks K1 hasil opname fisik, satu lembar per tahun (2017-2026)."""
+    """Unduh Matriks K1 hasil opname fisik, satu lembar per tahun (2017-2026).
+
+    Hanya berkas yang BELUM diserahkan: matriks ini laporan residu K1, dan
+    berkas yang sudah diserahkan bukan residu lagi. Barisnya tetap ada di
+    aplikasi (bukti penyerahan), hanya tidak ikut dilaporkan.
+    """
     kon = db.sambung()
-    lembar = [(str(t), opname_baris(kon, t)) for t in TAHUN_OPNAME]
+    lembar = [(str(t), [r for r in opname_baris(kon, t) if not r["sudah_diserahkan"]])
+              for t in TAHUN_OPNAME]
     kon.close()
     return jawab_xlsx(buku_matriks_k1(lembar),
                       "matriks_tipologi_k1_bonbol_%s.xlsx" % hari_ini())
