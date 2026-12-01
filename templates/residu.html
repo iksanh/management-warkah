@@ -3,8 +3,38 @@
 {% block isi %}
 
 {% set th = qp.get('tahun') %}
-<h1>Residu PTSL{{ ' ' ~ th if th }}</h1>
-<p class="jelas">Sertipikat PTSL yang sudah terbit tetapi belum diserahkan ke pemohon.</p>
+{% set kueri = ('?' ~ request.url.query) if request.url.query else '' %}
+<div class="hal-residu">
+<header class="kepala-halaman kepala-residu">
+  <div>
+    <h1>Residu PTSL{{ ' ' ~ th if th }}</h1>
+    <p class="jelas">Sertipikat PTSL yang sudah terbit tetapi belum diserahkan ke pemohon —
+      diambil dari hasil <a href="/opname">Opname Fisik Residu K1 PTSL</a>.</p>
+  </div>
+  <div class="aksi-halaman">
+    <a href="/residu/dashboard" class="tombol kecil">Dashboard penyelesaian</a>
+    <details class="menu-unduh">
+      <summary class="tombol kecil kedua">Unduh sesuai saringan</summary>
+      <div class="menu-unduh-isi">
+        <a href="/residu.xlsx{{ kueri }}">Excel<small>Data residu beserta catatannya</small></a>
+        <a href="/residu/matriks.xlsx{{ kueri }}">Matriks K1 (Excel)<small>Format matriks tipologi, satu lembar per tahun</small></a>
+        <a href="/residu.pdf{{ kueri }}" target="_blank" rel="noopener">PDF<small>Daftar siap cetak untuk pimpinan</small></a>
+        <a href="/residu.csv{{ kueri }}">CSV<small>Data mentah untuk diolah</small></a>
+      </div>
+    </details>
+    {% if admin %}
+      <a href="/residu/ganda" class="tombol kecil kedua"
+         title="Periksa dan hapus baris residu yang tercatat lebih dari sekali">Residu ganda</a>
+      <form method="post" action="/residu/cocokkan">
+        <input type="hidden" name="kembali_ke" value="{{ kembali_ke }}">
+        <button type="submit" class="kecil kedua"
+                title="Isi ulang tautan ke data bidang untuk baris yang belum tercocokkan">
+          Cocokkan ulang dengan katalog
+        </button>
+      </form>
+    {% endif %}
+  </div>
+</header>
 
 {# potongan tautan yang menjaga saringan lain tetap terpasang:
    sisa/ekor tanpa tahun (untuk tab tahun), sisa_tampil/ekor_tampil tanpa
@@ -21,12 +51,21 @@
 {% set ekor = ('&' ~ (sisa | join('&'))) if sisa else '' %}
 
 {# pencarian ditaruh paling atas karena itulah pekerjaan utama halaman ini #}
-<div class="kartu">
-  <form class="saring" method="get" action="/residu">
-    {# PENCARIAN CEPAT: seperti aplikasi kementerian, berkas dicari lewat
-       nomor berkas + tahun. Pilih tahun lalu ketik nomor berkasnya saja;
-       tanpa tahun, nomor berkas dicari di semua tahun. #}
-    <div class="bidang-isian">
+{% set teks_cari = (qp.get('cari') or qp.get('berkas') or '').strip() %}
+<section class="kartu kartu-cari" aria-label="Pencarian residu">
+  <form class="saring saring-residu" method="get" action="/residu" role="search">
+    {# PENCARIAN: satu kotak untuk nomor berkas, digit akhir nomor hak, atau
+       nama pemegang hak. Tahun opsional; tanpa tahun dicari di semua tahun. #}
+    <div class="bidang-isian isian-cari">
+      <label for="cari">Cari berkas</label>
+      <div class="kotak-cari">
+        <svg class="ikon-cari" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+        <input type="search" id="cari" name="cari" value="{{ teks_cari }}"
+               autocomplete="off" placeholder="Nomor berkas, digit akhir nomor hak (mis. 308), atau nama pemegang hak"
+               aria-describedby="petunjuk-cari" class="lebar-penuh">
+      </div>
+    </div>
+    <div class="bidang-isian isian-tahun">
       <label for="tahun">Tahun</label>
       <select id="tahun" name="tahun">
         <option value="">Semua tahun</option>
@@ -36,12 +75,6 @@
         <option value="(tanpa tahun)" {{ 'selected' if th == '(tanpa tahun)' }}>(tanpa tahun)</option>
       </select>
     </div>
-    <div class="bidang-isian isian-berkas">
-      <label for="berkas">Nomor berkas</label>
-      <input type="text" id="berkas" name="berkas" value="{{ qp.get('berkas', '') }}"
-             inputmode="numeric" autocomplete="off" placeholder="mis. 10380"
-             aria-describedby="petunjuk-berkas" class="lebar-penuh">
-    </div>
     <div class="bidang-isian">
       <label class="sr-saja">Tindakan</label>
       <div class="deret-tombol">
@@ -49,10 +82,11 @@
         <a href="/residu" class="tombol kedua">Reset</a>
       </div>
     </div>
-    <p class="petunjuk petunjuk-cari" id="petunjuk-berkas"
-       data-semua="Tanpa tahun, nomor berkas dicari di semua tahun."
-       data-tahun="Mencari nomor berkas di tahun {tahun}.">
-      {% if th %}Mencari nomor berkas di tahun {{ th }}.{% else %}Tanpa tahun, nomor berkas dicari di semua tahun.{% endif %}
+    <p class="petunjuk petunjuk-cari" id="petunjuk-cari"
+       data-semua="Dicari di semua tahun. Angka saja dicocokkan ke nomor berkas dan digit akhir nomor hak; huruf dicocokkan ke nama pemegang hak."
+       data-tahun="Dicari di tahun {tahun}. Angka saja dicocokkan ke nomor berkas dan digit akhir nomor hak; huruf dicocokkan ke nama pemegang hak.">
+      {% if th %}Dicari di tahun {{ th }}.{% else %}Dicari di semua tahun.{% endif %}
+      Angka saja dicocokkan ke nomor berkas dan digit akhir nomor hak; huruf dicocokkan ke nama pemegang hak.
     </p>
     {% set ns = namespace(n=0) %}
     {% for k in ['q', 'kecamatan', 'desa', 'tipologi', 'catatan', 'serah', 'status', 'blanko', 'cocok'] %}
@@ -157,59 +191,47 @@
     </details>
   </form>
 
-  {% set kueri = ('?' ~ request.url.query) if request.url.query else '' %}
-  <div class="bilah-aksi">
-    <details class="menu-unduh kiri">
-      <summary class="tombol kecil kedua">Unduh sesuai saringan</summary>
-      <div class="menu-unduh-isi">
-        <a href="/residu.xlsx{{ kueri }}">Excel<small>Data residu beserta catatannya</small></a>
-        <a href="/residu/matriks.xlsx{{ kueri }}">Matriks K1 (Excel)<small>Format matriks tipologi, satu lembar per tahun</small></a>
-        <a href="/residu.pdf{{ kueri }}" target="_blank" rel="noopener">PDF<small>Daftar siap cetak untuk pimpinan</small></a>
-        <a href="/residu.csv{{ kueri }}">CSV<small>Data mentah untuk diolah</small></a>
-      </div>
-    </details>
-    {% if admin %}
-      <a href="/residu/ganda" class="tombol kecil kedua aksi-kanan"
-         title="Periksa dan hapus baris residu yang tercatat lebih dari sekali">
-        Residu ganda
-      </a>
-      <form method="post" action="/residu/cocokkan">
-        <input type="hidden" name="kembali_ke" value="{{ kembali_ke }}">
-        <button type="submit" class="kecil kedua"
-                title="Isi ulang tautan ke data bidang untuk baris yang belum tercocokkan">
-          Cocokkan ulang dengan katalog
-        </button>
-      </form>
-    {% endif %}
-  </div>
-</div>
+  {# pilihan Tampilkan: bawaannya residu aktif; baris yang berkasnya tidak
+     ditemukan disisihkan, bukan dihapus. Saringan lain tetap terpasang. #}
+  <nav class="tab tab-tampil segmen" aria-label="Tampilkan">
+    <a href="/residu{{ '?' ~ (sisa_tampil | join('&')) if sisa_tampil }}"
+       class="{{ 'aktif' if tampil not in ('tidak_ditemukan', 'semua') }}">
+      Residu aktif <b>{{ per_tampil.aktif | angka }}</b>
+    </a>
+    <a href="/residu?tampil=tidak_ditemukan{{ ekor_tampil }}"
+       class="{{ 'aktif' if tampil == 'tidak_ditemukan' }}">
+      Berkas tidak ditemukan <b>{{ per_tampil.tidak_ditemukan | angka }}</b>
+    </a>
+    <a href="/residu?tampil=semua{{ ekor_tampil }}"
+       class="{{ 'aktif' if tampil == 'semua' }}">Semua <b>{{ per_tampil.semua | angka }}</b></a>
+  </nav>
+</section>
 
-{# hasil pencarian nomor berkas: arahkan petugas bila hasilnya kosong atau
-   nomornya ada di beberapa tahun; bila tepat satu, dialog Ubah langsung dibuka #}
-{% set cari_berkas = (qp.get('berkas') or '').strip() %}
-{% if cari_berkas %}
+{# hasil pencarian: arahkan petugas bila hasilnya kosong atau ada di
+   beberapa tahun; bila tepat satu, dialog Ubah langsung dibuka #}
+{% if teks_cari %}
   {% set tahun_ada = per_tahun | selectattr('jumlah') | list %}
   {% if jumlah == 0 %}
     <div class="pesan awas hasil-berkas">
-      Nomor berkas <strong class="mono">{{ cari_berkas }}</strong> tidak ditemukan{{ ' di tahun ' ~ th if th }}.
+      Tidak ada berkas yang cocok dengan <strong class="mono">{{ teks_cari }}</strong>{{ ' di tahun ' ~ th if th }}.
       {% if ns.n %}
         Saringan lain juga sedang dipakai ({{ ns.n }}) —
-        <a href="/residu?berkas={{ cari_berkas | urlencode }}{{ ('&tahun=' ~ (th | urlencode)) if th }}">cari tanpa saringan lain</a>.
+        <a href="/residu?cari={{ teks_cari | urlencode }}{{ ('&tahun=' ~ (th | urlencode)) if th }}">cari tanpa saringan lain</a>.
       {% elif th and tahun_ada %}
-        Nomor ini ada di tahun
+        Ada di tahun
         {% for t in tahun_ada %}<a href="/residu?tahun={{ t.tahun | urlencode }}{{ ekor }}">{{ t.tahun }}</a>{{ ', ' if not loop.last }}{% endfor %}.
       {% elif th %}
         <a href="/residu?{{ sisa | join('&') }}">Cari di semua tahun</a>.
       {% elif tampil not in ('tidak_ditemukan', 'semua') and per_tampil.tidak_ditemukan %}
-        Berkas ini ada di daftar
+        Coba lihat di daftar
         <a href="/residu?tampil=tidak_ditemukan{{ ekor_tampil }}">Berkas tidak ditemukan</a>.
       {% endif %}
     </div>
   {% elif not th and tahun_ada | length > 1 %}
     <div class="pesan awas hasil-berkas">
-      Nomor berkas <strong class="mono">{{ cari_berkas }}</strong> ada di {{ tahun_ada | length }} tahun. Pilih tahunnya:
+      <strong class="mono">{{ teks_cari }}</strong> ditemukan di {{ tahun_ada | length }} tahun. Persempit ke tahun:
       {% for t in tahun_ada %}
-        <a href="/residu?tahun={{ t.tahun | urlencode }}{{ ekor }}" class="tombol kecil kedua">{{ t.tahun }}</a>
+        <a href="/residu?tahun={{ t.tahun | urlencode }}{{ ekor }}" class="tombol kecil kedua">{{ t.tahun }} ({{ t.jumlah | angka }})</a>
       {% endfor %}
     </div>
   {% elif jumlah == 1 and baris %}
@@ -217,39 +239,12 @@
   {% endif %}
 {% endif %}
 
-
-{# pilihan Tampilkan: bawaannya residu aktif; baris yang berkasnya tidak
-   ditemukan disisihkan, bukan dihapus. Saringan lain tetap terpasang. #}
-<div class="tab tab-tampil">
-  <span class="kecil redup">Tampilkan:</span>
-  <a href="/residu{{ '?' ~ (sisa_tampil | join('&')) if sisa_tampil }}"
-     class="{{ 'aktif' if tampil not in ('tidak_ditemukan', 'semua') }}">
-    Residu aktif ({{ per_tampil.aktif | angka }})
-  </a>
-  <a href="/residu?tampil=tidak_ditemukan{{ ekor_tampil }}"
-     class="{{ 'aktif' if tampil == 'tidak_ditemukan' }}">
-    Berkas tidak ditemukan ({{ per_tampil.tidak_ditemukan | angka }})
-  </a>
-  <a href="/residu?tampil=semua{{ ekor_tampil }}"
-     class="{{ 'aktif' if tampil == 'semua' }}">Semua ({{ per_tampil.semua | angka }})</a>
-</div>
 {% if tampil == 'tidak_ditemukan' %}
   <div class="pesan awas">
     Baris di bawah ini <strong>tidak dihitung sebagai residu aktif</strong> karena berkasnya
     tidak ditemukan saat diperiksa. Bila berkasnya ketemu, buka <em>Ubah</em> lalu hapus centangnya.
   </div>
 {% endif %}
-
-{# tautan tab menjaga saringan lain tetap terpasang, hanya tahun yang berganti #}
-<div class="tab">
-  <a href="/residu{{ '?' ~ (sisa | join('&')) if sisa }}" class="{{ 'aktif' if not th }}">
-    Semua tahun ({{ per_tahun | sum(attribute='jumlah') | angka }})
-  </a>
-  {% for t in per_tahun %}
-    <a href="/residu?tahun={{ t.tahun | urlencode }}{{ ekor }}"
-       class="{{ 'aktif' if th == t.tahun }}">{{ t.tahun }} ({{ t.jumlah | angka }})</a>
-  {% endfor %}
-</div>
 
 {% if tersimpan %}
   <div class="pesan sukses">Perubahan tersimpan.</div>
@@ -261,6 +256,7 @@
   <div class="pesan sukses">{{ qp.get('tercocok') }} baris residu baru tercocokkan dengan data bidang.</div>
 {% endif %}
 
+<section class="ringkasan-residu" aria-label="Ringkasan">
 <div class="kisi k6">
   <div class="angka-kotak">
     <div class="nilai" data-ringkas="jumlah">{{ ringkas.jumlah | angka }}</div>
@@ -285,6 +281,7 @@
   <div><dt>Cocok dengan bidang</dt><dd data-ringkas="cocok">{{ (ringkas.cocok or 0) | angka }}</dd></div>
   <div><dt>Belum tercocokkan</dt><dd data-ringkas="belum_cocok">{{ (ringkas.jumlah - (ringkas.cocok or 0)) | angka }}</dd></div>
 </dl>
+</section>
 
 {# daftar desa lengkap, dipakai untuk menyusun ulang pilihan saat kecamatan diganti #}
 <script id="data-desa" type="application/json">{{ desa | tojson }}</script>
@@ -322,44 +319,47 @@
    sudah punya borangnya sendiri, dan borang bersarang tidak sah di HTML.
    Kotak centangnya tidak ikut terkirim langsung - JS di bawah yang menyusun
    masukan tersembunyi untuk baris yang benar-benar diubah. #}
-<form method="post" action="/residu/centang" id="borang-centang">
-<input type="hidden" name="kembali_ke" value="{{ kembali_ke }}">
+<div class="kartu rapat kartu-tabel-residu">
+  {# tautan tab menjaga saringan lain tetap terpasang, hanya tahun yang berganti #}
+  <nav class="tab tab-tahun" aria-label="Tahun anggaran">
+    <a href="/residu{{ '?' ~ (sisa | join('&')) if sisa }}" class="{{ 'aktif' if not th }}">
+      Semua tahun <b>{{ per_tahun | sum(attribute='jumlah') | angka }}</b>
+    </a>
+    {% for t in per_tahun %}
+      <a href="/residu?tahun={{ t.tahun | urlencode }}{{ ekor }}"
+         class="{{ 'aktif' if th == t.tahun }}">{{ t.tahun }} <b>{{ t.jumlah | angka }}</b></a>
+    {% endfor %}
+  </nav>
 
-<div class="bilah-centang">
-  <div class="bidang-isian">
-    <label for="c-petugas">Petugas</label>
-    {% if admin %}
-      <select id="c-petugas" name="petugas">
-        {% for pt in daftar_petugas %}
-          <option value="{{ pt.nama }}" {{ 'selected' if pt.nama == petugas_aktif }}>{{ pt.nama }}</option>
-        {% endfor %}
-      </select>
-    {% else %}
-      <input type="text" id="c-petugas" value="{{ petugas_aktif }}" readonly class="terkunci">
-    {% endif %}
-  </div>
-  <div class="bidang-isian">
-    <label for="c-tanggal">Tanggal</label>
-    <input type="date" id="c-tanggal" name="tanggal" value="{{ hari_ini }}">
-  </div>
-  <div class="bidang-isian">
-    <label for="c-tempat">Tempat <span class="redup">(opsional)</span></label>
-    <input type="text" id="c-tempat" name="tempat" placeholder="mis. Ruang Arsip">
-  </div>
-  <div class="bidang-isian">
-    <label>&nbsp;</label>
+  <form method="post" action="/residu/centang" id="borang-centang">
+  <input type="hidden" name="kembali_ke" value="{{ kembali_ke }}">
+  <div class="bilah-centang bilah-centang-ringkas">
+    <p class="petunjuk-centang">
+      Centang <strong>Blanko</strong> bila blankonya ada, lalu Simpan. Hanya baris yang diubah yang disimpan.
+    </p>
+    <div class="bidang-isian">
+      <label for="c-petugas">Petugas</label>
+      {% if admin %}
+        <select id="c-petugas" name="petugas">
+          {% for pt in daftar_petugas %}
+            <option value="{{ pt.nama }}" {{ 'selected' if pt.nama == petugas_aktif }}>{{ pt.nama }}</option>
+          {% endfor %}
+        </select>
+      {% else %}
+        <input type="text" id="c-petugas" value="{{ petugas_aktif }}" readonly class="terkunci">
+      {% endif %}
+    </div>
+    <div class="bidang-isian">
+      <label for="c-tanggal">Tanggal</label>
+      <input type="date" id="c-tanggal" name="tanggal" value="{{ hari_ini }}">
+    </div>
     <button type="submit" class="hijau" id="tombol-simpan" disabled>
       Simpan centang (<span id="jml-ubah">0</span>)
     </button>
   </div>
-  <div class="petunjuk-centang">
-    Centang <strong>Blanko</strong> bila blankonya ada, lalu Simpan. Hanya baris yang diubah yang disimpan.
-  </div>
-</div>
-<div id="wadah-ubah" hidden></div>
-</form>
+  <div id="wadah-ubah" hidden></div>
+  </form>
 
-<div class="kartu rapat">
   <div class="gulir">
     <table id="tabel-residu">
       <thead>
@@ -1109,15 +1109,15 @@ document.querySelectorAll('.modal-rinci').forEach(function (dialog) {
   });
 })();
 
-// Pencarian cepat nomor berkas + tahun:
+// Pencarian (nomor berkas / digit akhir nomor hak / nama pemegang) + tahun:
 // - petunjuk di bawah isian mengikuti tahun yang dipilih
-// - pencarian nomor berkas yang hasilnya tepat satu langsung membuka dialog Ubah
-// - di layar lebar kotak nomor berkas langsung siap diketik (isinya terpilih,
+// - pencarian yang hasilnya tepat satu langsung membuka dialog Ubah
+// - di layar lebar kotak cari langsung siap diketik (isinya terpilih,
 //   jadi nomor berikutnya tinggal diketik menimpa)
 (function () {
   var tahun = document.getElementById('tahun');
-  var berkas = document.getElementById('berkas');
-  var petunjuk = document.getElementById('petunjuk-berkas');
+  var berkas = document.getElementById('cari');
+  var petunjuk = document.getElementById('petunjuk-cari');
   if (tahun && petunjuk) {
     tahun.addEventListener('change', function () {
       petunjuk.textContent = tahun.value
@@ -1127,7 +1127,7 @@ document.querySelectorAll('.modal-rinci').forEach(function (dialog) {
   }
 
   // isian kosong tidak ikut dikirim supaya alamat halaman tetap pendek
-  // dan mudah dibagikan, mis. /residu?tahun=2021&berkas=10380
+  // dan mudah dibagikan, mis. /residu?tahun=2021&cari=10380
   if (berkas && berkas.form) {
     var saring = berkas.form;
     saring.addEventListener('submit', function () {
@@ -1245,5 +1245,6 @@ document.querySelectorAll('.modal-rinci').forEach(function (dialog) {
     {% endif %}
   </form>
 </details>
+</div>
 
 {% endblock %}
