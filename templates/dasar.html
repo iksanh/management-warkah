@@ -78,6 +78,8 @@
 
       <div class="menu-grup" role="group" aria-labelledby="g-res">
         <p class="grup-nama" id="g-res">Residu PTSL</p>
+        {{ menu('/residu/dashboard', 'Dashboard residu', path.startswith('/residu/dashboard'),
+                '<rect x="3" y="3" width="8" height="10" rx="1.5"/><rect x="13" y="3" width="8" height="6" rx="1.5"/><rect x="13" y="11" width="8" height="10" rx="1.5"/><rect x="3" y="15" width="8" height="6" rx="1.5"/>') }}
         {{ menu('/residu', 'Daftar residu', path == '/residu',
                 '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h4"/>') }}
         {{ menu('/opname', 'Opname fisik residu',

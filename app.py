@@ -1480,13 +1480,47 @@ def syarat_tipologi(kode):
             ["%," + kode + ",%", "%," + kode + ".%"])
 
 
+def syarat_cari(teks):
+    """Potongan WHERE pencarian Daftar Residu dari satu kotak isian.
+
+    Angka saja: nomor berkas (nol di depan diabaikan, termasuk bentuk
+    "275/2023") ATAU digit akhir nomor hak -- petugas biasanya hanya hafal
+    1-5 digit terakhir, mis. "308" untuk 30.05.16.02.1.00308. Selain itu: nama
+    pemegang hak (tiap kata harus ada, urutannya bebas), nomor hak lengkap,
+    atau nomor berkas yang memuat teks itu.
+    """
+    t = " ".join(teks.split())
+    if t.isdigit():
+        n = t.lstrip("0") or "0"
+        s = ["LTRIM(TRIM(r.nomor_berkas), '0') = ?", "TRIM(r.nomor_berkas) LIKE ?",
+             "LTRIM(TRIM(r.nomor_hak), '0') = ?", "LTRIM(TRIM(r.nomor_hak_asli), '0') = ?"]
+        p = [n, n + "/%", n, n]
+        if len(n) <= 5:
+            s += ["TRIM(r.nomor_hak) LIKE ?", "TRIM(r.nomor_hak_asli) LIKE ?"]
+            p += ["%." + n.zfill(5)] * 2
+        return "(" + " OR ".join(s) + ")", p
+    kata = t.split(" ")
+    s = ["(" + " AND ".join(["r.nama_pemegang LIKE ?"] * len(kata)) + ")",
+         "r.nomor_hak LIKE ?", "r.nomor_hak_asli LIKE ?", "r.nomor_berkas LIKE ?"]
+    return "(" + " OR ".join(s) + ")", ["%" + k + "%" for k in kata] + ["%" + t + "%"] * 3
+
+
 def filter_residu(qp, kecuali=()):
     """Susun potongan WHERE + parameter untuk daftar residu.
 
     ``kecuali`` berisi nama saringan yang dilewati; dipakai untuk menghitung
     jumlah per tahun tanpa ikut terpotong oleh tahun yang sedang dipilih.
+
+    Daftar Residu (beserta unduhannya) hanya memuat hasil Opname Fisik
+    Residu -- data paling mutakhir. Baris lama hasil impor tetap tersimpan,
+    hanya tidak ditampilkan di sini.
     """
-    syarat, par = [], []
+    syarat, par = ["r.sumber = ?"], [SUMBER_OPNAME]
+    cari = (qp.get("cari") or "").strip() if "cari" not in kecuali else ""
+    if cari:
+        s_c, p_c = syarat_cari(cari)
+        syarat.append(s_c)
+        par += p_c
     # bawaannya hanya residu aktif: baris yang berkasnya tidak ditemukan
     # disisihkan (bukan dihapus) dan hanya tampil bila diminta
     tampil = (qp.get("tampil") or "").strip() if "tampil" not in kecuali else "semua"
@@ -1622,15 +1656,16 @@ async def residu(request: Request):
     # daftar isian tahun sengaja tidak ikut disaring, supaya tahun yang sedang
     # dipilih tetap ada di dalam kotaknya walau saringan lain mengosongkannya
     semua_tahun = kon.execute(
-        "SELECT DISTINCT tahun FROM residu WHERE tahun IS NOT NULL "
-        "ORDER BY tahun").fetchall()
+        "SELECT DISTINCT tahun FROM residu WHERE tahun IS NOT NULL AND sumber = ? "
+        "ORDER BY tahun", (SUMBER_OPNAME,)).fetchall()
     kecamatan = kon.execute(
         "SELECT DISTINCT w.nama_kecamatan FROM residu r JOIN wilayah w "
-        "ON w.id = r.wilayah_id ORDER BY w.nama_kecamatan").fetchall()
+        "ON w.id = r.wilayah_id WHERE r.sumber = ? ORDER BY w.nama_kecamatan",
+        (SUMBER_OPNAME,)).fetchall()
     desa = [dict(r) for r in kon.execute(
         "SELECT DISTINCT w.id, w.nama_desa, w.nama_kecamatan FROM residu r "
-        "JOIN wilayah w ON w.id = r.wilayah_id "
-        "ORDER BY w.nama_kecamatan, w.nama_desa")]
+        "JOIN wilayah w ON w.id = r.wilayah_id WHERE r.sumber = ? "
+        "ORDER BY w.nama_kecamatan, w.nama_desa", (SUMBER_OPNAME,))]
     daftar_tipologi = kon.execute(
         "SELECT kode, kelompok, nama FROM tipologi ORDER BY urut").fetchall()
     # berapa baris memakai tiap kode tipologi, mengikuti saringan yang sedang aktif
@@ -1675,6 +1710,94 @@ async def residu(request: Request):
         kode_aktif=[c["kode"] for c in catatan_aktif], peta_catatan=peta_catatan,
         qp=qp, dasar=dasar, kembali_ke=kembali_ke, hari_ini=hari_ini(),
         tersimpan=qp.get("tersimpan")))
+
+
+# ------------------------------------------------ dashboard penyelesaian residu
+NAMA_BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
+NAMA_BULAN_PANJANG = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus",
+                      "September", "Oktober", "November", "Desember"]
+
+
+def data_dasbor_residu(kon, periode):
+    """Angka dashboard penyelesaian residu, hanya dari baris Opname Fisik.
+
+    Residu aktif = baris opname yang berkasnya tidak ditandai "tidak
+    ditemukan"; capaian = sudah diserahkan / residu aktif. ``periode`` adalah
+    tahun kalender penyerahan (dari tanggal serah) untuk grafik bulanan.
+    """
+    dasar = (" FROM residu r LEFT JOIN wilayah w ON w.id = r.wilayah_id "
+             "WHERE r.sumber = ? ")
+    p = [SUMBER_OPNAME]
+    aktif = dasar + "AND r.tidak_ditemukan = 0 "
+
+    t = kon.execute(
+        "SELECT COUNT(*) n, COALESCE(SUM(r.sudah_diserahkan = 1), 0) serah, "
+        "COALESCE(SUM(r.blanko_ada = 'Ada'), 0) blanko_ada, "
+        "COALESCE(SUM(r.blanko_ada = 'Tidak Ada'), 0) blanko_tidak, "
+        "COALESCE(SUM(r.blanko_ada IS NULL), 0) blanko_belum" + aktif, p).fetchone()
+    tidak_ditemukan = kon.execute(
+        "SELECT COUNT(*)" + dasar + "AND r.tidak_ditemukan = 1", p).fetchone()[0]
+
+    per_tahun = [dict(x) for x in kon.execute(
+        "SELECT r.tahun tahun, COUNT(*) n, COALESCE(SUM(r.sudah_diserahkan = 1), 0) serah"
+        + aktif + "AND r.tahun IS NOT NULL GROUP BY r.tahun ORDER BY r.tahun", p)]
+
+    bulan = {x["b"]: x["n"] for x in kon.execute(
+        "SELECT CAST(substr(" + TGL_SERAH + ", 6, 2) AS INTEGER) b, COUNT(*) n" + aktif
+        + "AND r.sudah_diserahkan = 1 AND substr(" + TGL_SERAH + ", 1, 4) = ? GROUP BY b",
+        p + [periode])}
+    per_bulan = [{"label": NAMA_BULAN[i], "n": bulan.get(i + 1, 0)} for i in range(12)]
+    bulan_ini = kon.execute(
+        "SELECT COUNT(*)" + aktif + "AND r.sudah_diserahkan = 1 AND substr("
+        + TGL_SERAH + ", 1, 7) = ?", p + [hari_ini()[:7]]).fetchone()[0]
+
+    kel_dari_kode = {x["kode"]: x["kelompok"] for x in kon.execute(
+        "SELECT kode, kelompok FROM tipologi")}
+    per_kel = {}
+    for x in kon.execute("SELECT r.tipologi" + aktif + "AND r.sudah_diserahkan = 0", p):
+        kels = {kel_dari_kode.get(k.strip(), k.strip().split(".")[0])
+                for k in (x["tipologi"] or "").split(",") if k.strip()} or {"Tanpa tipologi"}
+        for k in kels:
+            per_kel[k] = per_kel.get(k, 0) + 1
+    kelompok = sorted(per_kel.items(), key=lambda kv: impor_residu.urut_tipologi(kv[0]))
+
+    desa = [dict(x) for x in kon.execute(
+        "SELECT r.wilayah_id wid, COALESCE(w.nama_desa, r.desa_teks, '(tanpa desa)') desa, "
+        "COALESCE(w.nama_kecamatan, r.kecamatan_teks, '') kec, COUNT(*) n"
+        + aktif + "AND r.sudah_diserahkan = 0 GROUP BY 1, 2, 3 ORDER BY n DESC, 2 LIMIT 8", p)]
+    petugas = [dict(x) for x in kon.execute(
+        "SELECT " + PETUGAS_SERAH + " nama, COUNT(*) n" + aktif + "AND r.sudah_diserahkan = 1 "
+        "AND substr(" + TGL_SERAH + ", 1, 4) = ? GROUP BY 1 ORDER BY n DESC, 1 LIMIT 5",
+        p + [periode])]
+
+    n, serah = t["n"], t["serah"]
+    return {
+        "aktif": n, "serah": serah, "belum": n - serah, "tidak_ditemukan": tidak_ditemukan,
+        "capaian": round(serah * 100.0 / n, 1) if n else 0.0,
+        "blanko": {"ada": t["blanko_ada"], "tidak": t["blanko_tidak"], "belum": t["blanko_belum"]},
+        "per_tahun": per_tahun, "per_bulan": per_bulan,
+        "serah_periode": sum(b["n"] for b in per_bulan), "bulan_ini": bulan_ini,
+        "kelompok": kelompok, "desa": desa, "petugas": petugas,
+    }
+
+
+async def residu_dasbor(request: Request):
+    """Dashboard penyelesaian residu K1 PTSL (hasil Opname Fisik)."""
+    kon = db.sambung()
+    tahun_serah = [x[0] for x in kon.execute(
+        "SELECT DISTINCT substr(" + TGL_SERAH + ", 1, 4) FROM residu r WHERE r.sumber = ? "
+        "AND r.sudah_diserahkan = 1 AND " + TGL_SERAH + " IS NOT NULL ORDER BY 1 DESC",
+        (SUMBER_OPNAME,))]
+    sekarang_th = hari_ini()[:4]
+    pilihan = sorted(set(tahun_serah) | {sekarang_th}, reverse=True)
+    periode = request.query_params.get("periode") or sekarang_th
+    if periode not in pilihan:
+        periode = sekarang_th
+    d = data_dasbor_residu(kon, periode)
+    kon.close()
+    return templates.TemplateResponse(request, "residu_dasbor.html", konteks(
+        request, d=d, periode=periode, pilihan_periode=pilihan,
+        bulan_sekarang=NAMA_BULAN_PANJANG[int(hari_ini()[5:7]) - 1]))
 
 
 # ------------------------------------------------------------ residu ganda
@@ -4917,6 +5040,7 @@ rute = [
     Route("/residu.xlsx", residu_xlsx),
     Route("/residu.pdf", residu_pdf),
     Route("/residu/matriks.xlsx", residu_matriks_xlsx),
+    Route("/residu/dashboard", residu_dasbor),
     Route("/residu/rekap", rekap_blanko),
     Route("/residu/rekap.csv", rekap_blanko_csv),
     Route("/residu/penyerahan", laporan_serah),

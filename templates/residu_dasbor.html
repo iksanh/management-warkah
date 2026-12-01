@@ -1,0 +1,246 @@
+{% extends "dasar.html" %}
+{% block judul %}Dashboard Penyelesaian Residu — Aplikasi Warkah{% endblock %}
+{% block isi %}
+
+{% set mx_bulan = (d.per_bulan | map(attribute='n') | max) or 1 %}
+{% set mx_tahun = (d.per_tahun | map(attribute='n') | max) or 1 %}
+{% set mx_desa = (d.desa | map(attribute='n') | max) or 1 %}
+{% set mx_kel = (d.kelompok | map(attribute=1) | max) or 1 %}
+{% set n_blanko = (d.blanko.ada + d.blanko.tidak + d.blanko.belum) or 1 %}
+{% set NAMA_KEL = {'T1': 'Berkas lengkap, sertipikat dicetak', 'T2': 'Berkas lengkap, belum dicetak',
+                   'T3': 'Berkas belum lengkap, dicetak', 'T4': 'Belum lengkap, belum dicetak',
+                   'T5': 'Hilang di kantor', 'T6': 'Sengketa / perkara', 'T7': 'Tumpang tindih',
+                   'T8': 'Data fisik tidak valid', 'T9': 'Lain-lain'} %}
+
+<div class="dasbor">
+  <header class="dasbor-kepala muncul" style="--i:0">
+    <div>
+      <p class="dasbor-alis">Ringkasan penyelesaian residu</p>
+      <h1>Dashboard Residu</h1>
+    </div>
+    <form method="get" class="dasbor-periode">
+      <label for="periode">Periode penyerahan</label>
+      <select id="periode" name="periode">
+        {% for p in pilihan_periode %}
+          <option value="{{ p }}" {{ 'selected' if p == periode }}>Tahun {{ p }}</option>
+        {% endfor %}
+      </select>
+      <noscript><button type="submit" class="kecil">Tampilkan</button></noscript>
+    </form>
+  </header>
+
+  <div class="dasbor-kisi">
+
+    {# ---------------------------------------------------------------- hero #}
+    <section class="kaca dasbor-hero muncul" style="--i:1">
+      <div class="hero-cahaya" aria-hidden="true"></div>
+      <div class="hero-isi">
+        <p class="dasbor-alis">Sertipikat terbit · belum diserahkan</p>
+        <h2 class="hero-judul">Penyelesaian<br>Residu K1</h2>
+        <p class="hero-sub">Kantor Pertanahan Kabupaten Bone Bolango · hasil Opname Fisik Residu PTSL</p>
+        <a class="tombol-terang" href="/residu?serah=belum">
+          Lihat residu yang belum diserahkan
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+
+      <div class="strip">
+        <p class="strip-judul">A. Seluruh tahun anggaran</p>
+        <div class="strip-sel"><b data-hitung="{{ d.aktif }}">{{ d.aktif | angka }}</b><span>Residu aktif</span></div>
+        <div class="strip-sel"><b data-hitung="{{ d.serah }}">{{ d.serah | angka }}</b><span>Diserahkan</span></div>
+        <div class="strip-sel"><b data-hitung="{{ d.belum }}">{{ d.belum | angka }}</b><span>Belum diserahkan</span></div>
+        <div class="strip-sel"><b data-hitung="{{ d.tidak_ditemukan }}">{{ d.tidak_ditemukan | angka }}</b><span>Berkas tidak ditemukan</span></div>
+        <div class="strip-sel sorot"><b data-hitung="{{ d.capaian }}" data-desimal="1" data-akhiran="%">{{ d.capaian }}%</b><span>Capaian</span></div>
+      </div>
+      <div class="strip strip-kedua">
+        <p class="strip-judul">B. Penyerahan tahun {{ periode }}</p>
+        <div class="strip-sel"><b data-hitung="{{ d.serah_periode }}">{{ d.serah_periode | angka }}</b><span>Diserahkan {{ periode }}</span></div>
+        <div class="strip-sel"><b data-hitung="{{ d.bulan_ini }}">{{ d.bulan_ini | angka }}</b><span>Bulan ini ({{ bulan_sekarang }})</span></div>
+        <div class="strip-sel"><b data-hitung="{{ d.blanko.ada }}">{{ d.blanko.ada | angka }}</b><span>Blanko ada</span></div>
+        <div class="strip-sel"><b data-hitung="{{ d.blanko.belum }}">{{ d.blanko.belum | angka }}</b><span>Blanko belum dicek</span></div>
+      </div>
+    </section>
+
+    {# ------------------------------------------------------ grafik bulanan #}
+    <section class="kaca dasbor-bulan muncul" style="--i:2" aria-labelledby="j-bulan">
+      <div class="kaca-kepala">
+        <div>
+          <p class="dasbor-alis">Tren {{ periode }}</p>
+          <h2 id="j-bulan">Penyerahan bulanan</h2>
+        </div>
+        <div class="angka-besar">
+          <b data-hitung="{{ d.serah_periode }}">{{ d.serah_periode | angka }}</b>
+          <small>Total diserahkan</small>
+        </div>
+      </div>
+      <div class="grafik-bulan" role="img"
+           aria-label="Jumlah sertipikat diserahkan per bulan tahun {{ periode }}: {% for b in d.per_bulan %}{{ b.label }} {{ b.n }}{{ ', ' if not loop.last }}{% endfor %}">
+        {% for b in d.per_bulan %}
+          <div class="kolom-bulan{{ ' nol' if not b.n }}">
+            <span class="nilai-bulan">{{ b.n | angka if b.n }}</span>
+            <div class="batang-bulan" style="--h: {{ [b.n / mx_bulan * 100, 2] | max | round(1) }}%; --j: {{ loop.index0 }}"></div>
+            <span class="label-bulan">{{ b.label }}</span>
+          </div>
+        {% endfor %}
+      </div>
+      {% if not d.serah_periode %}
+        <p class="dasbor-kosong">Belum ada penyerahan yang tercatat di tahun {{ periode }}.</p>
+      {% endif %}
+    </section>
+
+    {# ------------------------------------------------------------ capaian #}
+    <section class="kaca dasbor-capaian muncul" style="--i:3">
+      <div class="kaca-kepala">
+        <div>
+          <p class="dasbor-alis">Seluruh tahun anggaran</p>
+          <h2>Capaian penyelesaian</h2>
+        </div>
+        <b class="persen" data-hitung="{{ d.capaian }}" data-desimal="1" data-akhiran="%">{{ d.capaian }}%</b>
+      </div>
+      <div class="progres" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ d.capaian }}"
+           aria-label="Capaian penyelesaian residu">
+        <span style="--w: {{ d.capaian }}%"></span>
+      </div>
+      <p class="dasbor-catatan">{{ d.serah | angka }} dari {{ d.aktif | angka }} berkas residu aktif sudah diserahkan.</p>
+    </section>
+
+    {# ---------------------------------------------------- per tahun anggaran #}
+    <section class="kaca dasbor-tahun muncul" style="--i:4" aria-labelledby="j-tahun">
+      <div class="kaca-kepala">
+        <div>
+          <p class="dasbor-alis">Per tahun anggaran</p>
+          <h2 id="j-tahun">Diserahkan vs sisa</h2>
+        </div>
+        <ul class="legenda">
+          <li><i class="titik emas"></i>Diserahkan</li>
+          <li><i class="titik redup"></i>Belum</li>
+        </ul>
+      </div>
+      <ul class="daftar-batang">
+        {% for t in d.per_tahun %}
+          <li style="--j: {{ loop.index0 }}">
+            <a href="/residu?tahun={{ t.tahun | urlencode }}&serah=belum" class="baris-batang">
+              <span class="batang-label mono">{{ t.tahun }}</span>
+              <span class="batang-trek" style="--w: {{ (t.n / mx_tahun * 100) | round(1) }}%">
+                <span class="batang-isi" style="--s: {{ ((t.serah / t.n * 100) if t.n else 0) | round(1) }}%"></span>
+              </span>
+              <span class="batang-angka"><b>{{ (t.n - t.serah) | angka }}</b> sisa / {{ t.n | angka }}</span>
+            </a>
+          </li>
+        {% else %}
+          <li class="dasbor-kosong">Belum ada data opname.</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    {# ----------------------------------------------------- sisa per tipologi #}
+    <section class="kaca dasbor-tipologi muncul" style="--i:5" aria-labelledby="j-tip">
+      <div class="kaca-kepala">
+        <div>
+          <p class="dasbor-alis">Belum diserahkan</p>
+          <h2 id="j-tip">Sisa per tipologi</h2>
+        </div>
+        <div class="angka-besar">
+          <b data-hitung="{{ d.belum }}">{{ d.belum | angka }}</b>
+          <small>Berkas</small>
+        </div>
+      </div>
+      <div class="ubin-tipologi">
+        {% for kel, n in d.kelompok %}
+          <a class="ubin" href="/residu?{{ ('tipologi=' ~ kel) if kel != 'Tanpa tipologi' else 'tipologi_kosong=1' }}&serah=belum"
+             style="--j: {{ loop.index0 }}" title="{{ NAMA_KEL.get(kel, kel) }}">
+            <b data-hitung="{{ n }}">{{ n | angka }}</b>
+            <span class="ubin-kode">{{ kel }}</span>
+            <span class="ubin-nama">{{ NAMA_KEL.get(kel, '') }}</span>
+            <span class="ubin-batang"><span style="--w: {{ (n / mx_kel * 100) | round(1) }}%"></span></span>
+          </a>
+        {% endfor %}
+      </div>
+    </section>
+
+    {# ------------------------------------------------------ desa terbanyak #}
+    <section class="kaca dasbor-desa muncul" style="--i:6" aria-labelledby="j-desa">
+      <div class="kaca-kepala">
+        <div>
+          <p class="dasbor-alis">Prioritas lapangan</p>
+          <h2 id="j-desa">Desa dengan sisa terbanyak</h2>
+        </div>
+      </div>
+      <ol class="daftar-desa">
+        {% for x in d.desa %}
+          <li style="--j: {{ loop.index0 }}">
+            <a href="/residu?{{ ('desa=' ~ x.wid) if x.wid else ('cari=' ~ (x.desa | urlencode)) }}&serah=belum">
+              <span class="desa-no">{{ loop.index }}</span>
+              <span class="desa-nama">{{ x.desa }}<small>{{ x.kec }}</small></span>
+              <span class="desa-trek"><span style="--w: {{ (x.n / mx_desa * 100) | round(1) }}%"></span></span>
+              <b>{{ x.n | angka }}</b>
+            </a>
+          </li>
+        {% else %}
+          <li class="dasbor-kosong">Semua residu sudah diserahkan.</li>
+        {% endfor %}
+      </ol>
+    </section>
+
+    {# --------------------------------------------- blanko & petugas penyerah #}
+    <section class="kaca dasbor-blanko muncul" style="--i:7" aria-labelledby="j-blanko">
+      <div class="kaca-kepala">
+        <div>
+          <p class="dasbor-alis">Kesiapan blanko</p>
+          <h2 id="j-blanko">Pengecekan blanko</h2>
+        </div>
+      </div>
+      <div class="batang-tumpuk" role="img"
+           aria-label="Blanko ada {{ d.blanko.ada }}, tidak ada {{ d.blanko.tidak }}, belum dicek {{ d.blanko.belum }}">
+        <span class="seg emas" style="--w: {{ (d.blanko.ada / n_blanko * 100) | round(2) }}%"></span>
+        <span class="seg merah" style="--w: {{ (d.blanko.tidak / n_blanko * 100) | round(2) }}%"></span>
+        <span class="seg redup" style="--w: {{ (d.blanko.belum / n_blanko * 100) | round(2) }}%"></span>
+      </div>
+      <ul class="legenda legenda-blanko">
+        <li><i class="titik emas"></i>Ada <b>{{ d.blanko.ada | angka }}</b></li>
+        <li><i class="titik merah"></i>Tidak ada <b>{{ d.blanko.tidak | angka }}</b></li>
+        <li><i class="titik redup"></i>Belum dicek <b>{{ d.blanko.belum | angka }}</b></li>
+      </ul>
+
+      <h3 class="sub-judul">Petugas penyerahan {{ periode }}</h3>
+      <ol class="daftar-petugas">
+        {% for x in d.petugas %}
+          <li style="--j: {{ loop.index0 }}"><span>{{ x.nama }}</span><b>{{ x.n | angka }}</b></li>
+        {% else %}
+          <li class="dasbor-kosong">Belum ada penyerahan di tahun {{ periode }}.</li>
+        {% endfor %}
+      </ol>
+    </section>
+
+  </div>
+</div>
+
+<script>
+(function () {
+  var pilih = document.getElementById('periode');
+  if (pilih) pilih.addEventListener('change', function () { pilih.form.submit(); });
+
+  var diam = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var fmt = function (v, d) {
+    return v.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+  };
+  document.querySelectorAll('[data-hitung]').forEach(function (el) {
+    var akhir = parseFloat(el.dataset.hitung) || 0;
+    var desimal = parseInt(el.dataset.desimal || '0', 10);
+    var akhiran = el.dataset.akhiran || '';
+    if (diam || !akhir) { el.textContent = fmt(akhir, desimal) + akhiran; return; }
+    var mulai = null, lama = 1100;
+    el.textContent = fmt(0, desimal) + akhiran;
+    function langkah(t) {
+      if (mulai === null) mulai = t;
+      var p = Math.min(1, (t - mulai) / lama);
+      var e = 1 - Math.pow(2, -10 * p);
+      el.textContent = fmt(p < 1 ? akhir * e : akhir, desimal) + akhiran;
+      if (p < 1) requestAnimationFrame(langkah);
+    }
+    setTimeout(function () { requestAnimationFrame(langkah); }, 180);
+  });
+})();
+</script>
+
+{% endblock %}
