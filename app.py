@@ -2495,8 +2495,8 @@ async def rekap_blanko_csv(request: Request):
 # ------------------------------------------------- rekap tipologi residu
 # Sebaran residu yang BELUM diserahkan per kelompok tipologi (T1, T2, ...) dan
 # per kode (T1.1, T1.2, ...), untuk seluruh tahun sekaligus per tahun anggaran.
-# Hanya residu aktif: baris yang ditandai berkas tidak ditemukan tidak ikut,
-# sama dengan angka bawaan halaman Daftar residu.
+# Hanya residu aktif hasil Opname Fisik Residu K1: baris yang ditandai berkas
+# tidak ditemukan tidak ikut, sama dengan angka bawaan halaman Daftar residu.
 
 TANPA_TIPOLOGI = "(tanpa tipologi)"
 
@@ -2509,8 +2509,10 @@ def hitung_rekap_tipologi(kon, qp):
     seluruh kolom bisa melebihi jumlah berkas. Kolom "Jumlah berkas" selalu
     menghitung satu berkas satu kali.
     """
-    syarat = ["r.tidak_ditemukan = 0", "r.sudah_diserahkan = 0"]
-    par = []
+    # sama dengan Daftar residu: hanya hasil Opname Fisik Residu K1, bukan
+    # baris impor lama (yang sebagian tanpa tahun/tipologi)
+    syarat = ["r.sumber = ?", "r.tidak_ditemukan = 0", "r.sudah_diserahkan = 0"]
+    par = [SUMBER_OPNAME]
     for kolom, kunci in (("w.nama_kecamatan", "kecamatan"), ("r.wilayah_id", "desa")):
         nilai = (qp.get(kunci) or "").strip()
         if nilai:
@@ -2551,14 +2553,17 @@ def hitung_rekap_tipologi(kon, qp):
                     key=impor_residu.urut_tipologi):
         kode.append(k)
         kel_dari_kode[k] = k.split(".")[0]
-    kelompok.append(TANPA_TIPOLOGI)
-    kode.append(TANPA_TIPOLOGI)
+    # kolom "Tanpa" hanya muncul bila memang ada berkas yang belum bertipologi
+    if TANPA_TIPOLOGI in per_kode:
+        kelompok.append(TANPA_TIPOLOGI)
+        kode.append(TANPA_TIPOLOGI)
     kel_dari_kode[TANPA_TIPOLOGI] = TANPA_TIPOLOGI
 
     # tahun terurut naik, "(tanpa tahun)" paling akhir
     tahun = sorted(berkas, key=lambda t: (t == TANPA_TAHUN, t))
     total_kel = {k: sum(per_kel.get(t, {}).get(k, 0) for t in tahun) for k in kelompok}
     total_kode = {k: sum(per_kode.get(k, {}).values()) for k in kode}
+    total_kel.setdefault(TANPA_TIPOLOGI, 0)
     return {
         "tahun": tahun, "kelompok": kelompok, "kode": kode, "nama": nama,
         "kel_dari_kode": kel_dari_kode, "per_kel": per_kel, "per_kode": per_kode,
@@ -2591,11 +2596,12 @@ async def rekap_tipologi(request: Request):
     rk = hitung_rekap_tipologi(kon, qp)
     kecamatan = kon.execute(
         "SELECT DISTINCT w.nama_kecamatan FROM residu r JOIN wilayah w "
-        "ON w.id = r.wilayah_id ORDER BY w.nama_kecamatan").fetchall()
+        "ON w.id = r.wilayah_id WHERE r.sumber = ? ORDER BY w.nama_kecamatan",
+        (SUMBER_OPNAME,)).fetchall()
     desa = [dict(x) for x in kon.execute(
         "SELECT DISTINCT w.id, w.nama_desa, w.nama_kecamatan FROM residu r "
-        "JOIN wilayah w ON w.id = r.wilayah_id "
-        "ORDER BY w.nama_kecamatan, w.nama_desa")]
+        "JOIN wilayah w ON w.id = r.wilayah_id WHERE r.sumber = ? "
+        "ORDER BY w.nama_kecamatan, w.nama_desa", (SUMBER_OPNAME,))]
     kon.close()
 
     kec_terpilih = (qp.get("kecamatan") or "").strip()
