@@ -58,10 +58,17 @@
     <div class="nilai">{{ rk.terbanyak or '—' }}</div>
     <div class="label">Kelompok terbanyak{% if rk.terbanyak %} ({{ rk.total_kel[rk.terbanyak] | angka }}){% endif %}</div>
   </div>
+  {% if rk.total_kel[TANPA_TIPOLOGI] %}
   <div class="angka-kotak merah">
     <div class="nilai">{{ rk.total_kel[TANPA_TIPOLOGI] | angka }}</div>
     <div class="label">Tanpa tipologi</div>
   </div>
+  {% else %}
+  <div class="angka-kotak merah">
+    <div class="nilai">{{ (rk.total_kel.get('T9') or 0) | angka }}</div>
+    <div class="label">T9 (lain-lain)</div>
+  </div>
+  {% endif %}
   <div class="angka-kotak">
     <div class="nilai">{{ rk.tahun | length }}</div>
     <div class="label">Tahun anggaran</div>
@@ -72,8 +79,8 @@
   <summary>Cara membaca rekap ini</summary>
   <div class="bantuan-isi">
     <ul>
-      <li>Hanya residu aktif yang belum diserahkan; berkas yang ditandai tidak ditemukan tidak ikut.</li>
-      <li>{{ rk.ganda | angka }} berkas membawa kode dari lebih dari satu kelompok (mis. T2.2 dan T3.3) dan terhitung di tiap kelompoknya, jadi jumlah kolom kelompok bisa melebihi <em>Jumlah berkas</em>.</li>
+      <li>Sumbernya hasil Opname Fisik Residu K1, sama dengan Daftar residu. Hanya residu aktif yang belum diserahkan; berkas yang ditandai tidak ditemukan tidak ikut.</li>
+      {% if rk.ganda %}<li>{{ rk.ganda | angka }} berkas membawa kode dari lebih dari satu kelompok (mis. T2.2 dan T3.3) dan terhitung di tiap kelompoknya, jadi jumlah kolom kelompok bisa melebihi <em>Jumlah berkas</em>.</li>{% endif %}
       <li>Warna sel makin pekat bila angkanya makin besar.</li>
     </ul>
   </div>
