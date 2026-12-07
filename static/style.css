@@ -1893,6 +1893,11 @@ details.menu-unduh > summary::after {
 .menu-unduh-isi a:hover, .menu-unduh-isi button:hover { background: var(--kertas); text-decoration: none; }
 .menu-unduh-isi small { font-weight: 400; font-size: 12px; color: var(--redup); }
 .menu-unduh-isi hr { border: 0; border-top: 1px solid var(--garis-halus); margin: 4px 2px; width: auto; }
+.menu-unduh-judul { padding: 6px 10px 2px; font-size: 12px; font-weight: 700; color: var(--redup); }
+.menu-unduh-wilayah { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px 6px 6px; }
+.menu-unduh-isi .menu-unduh-wilayah a {
+  align-items: center; padding: 7px 0; border: 1px solid var(--garis); font-weight: 700;
+}
 
 /* ---- baris aksi kanan pada kartu saringan */
 .saring-aksi { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-end; margin-left: auto; }

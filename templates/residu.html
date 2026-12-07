@@ -20,6 +20,14 @@
         <a href="/residu/matriks.xlsx{{ kueri }}">Matriks K1 (Excel)<small>Format matriks tipologi, satu lembar per tahun</small></a>
         <a href="/residu.pdf{{ kueri }}" target="_blank" rel="noopener">PDF<small>Daftar siap cetak untuk pimpinan</small></a>
         <a href="/residu.csv{{ kueri }}">CSV<small>Data mentah untuk diolah</small></a>
+        <hr>
+        <span class="menu-unduh-judul">Matriks K1 per Tim wilayah</span>
+        <div class="menu-unduh-wilayah">
+          {% for w in wilayah_tim %}
+            <a href="/residu/matriks.xlsx?{{ request.url.include_query_params(wilayah=w).query }}"
+               title="Matriks K1 {{ w }} ({{ wilayah_tim[w]|join(', ') }}), saringan lain tetap dipakai">{{ w|replace('Wilayah ', '') }}</a>
+          {% endfor %}
+        </div>
       </div>
     </details>
     {% if admin %}
