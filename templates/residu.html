@@ -89,7 +89,7 @@
       Angka saja dicocokkan ke nomor berkas dan digit akhir nomor hak; huruf dicocokkan ke nama pemegang hak.
     </p>
     {% set ns = namespace(n=0) %}
-    {% for k in ['q', 'kecamatan', 'desa', 'tipologi', 'catatan', 'serah', 'status', 'blanko', 'cocok'] %}
+    {% for k in ['q', 'wilayah', 'kecamatan', 'desa', 'tipologi', 'catatan', 'serah', 'status', 'blanko', 'cocok'] %}
       {% if qp.get(k) %}{% set ns.n = ns.n + 1 %}{% endif %}
     {% endfor %}
     <details class="saring-lain"{{ ' open' if ns.n }}>
@@ -100,6 +100,15 @@
           <input type="text" id="q" name="q" value="{{ qp.get('q', '') }}"
                  placeholder="tahun / nomor hak / nama pemegang / nomor berkas / seri blanko"
                  class="lebar-penuh">
+        </div>
+        <div class="bidang-isian">
+          <label for="wilayah">Tim wilayah</label>
+          <select id="wilayah" name="wilayah">
+            <option value="">Semua</option>
+            {% for w, kec in wilayah_tim.items() %}
+              <option value="{{ w }}" {{ 'selected' if qp.get('wilayah') == w }} title="{{ kec | join(', ') }}">{{ w }}</option>
+            {% endfor %}
+          </select>
         </div>
         <div class="bidang-isian">
           <label for="kecamatan">Kecamatan</label>

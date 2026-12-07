@@ -104,6 +104,54 @@
       <p class="dasbor-catatan">{{ d.serah | angka }} dari {{ d.aktif | angka }} berkas residu aktif sudah diserahkan.</p>
     </section>
 
+    {# ----------------------------------------------- progres per Tim Wilayah #}
+    <section class="kaca dasbor-tim muncul" style="--i:4" aria-labelledby="j-tim">
+      <div class="kaca-kepala">
+        <div>
+          <p class="dasbor-alis">Tim Penyelesaian Residu PTSL · seluruh tahun anggaran</p>
+          <h2 id="j-tim">Progres per Tim Wilayah</h2>
+        </div>
+        <ul class="legenda">
+          <li><i class="titik emas"></i>Diserahkan</li>
+          <li><i class="titik redup"></i>Belum</li>
+        </ul>
+      </div>
+      <div class="kartu-tim">
+        {% for g in d.tim %}
+          <article class="tim{{ ' milik' if pengguna and pengguna.peran == g.wilayah }}" style="--j: {{ loop.index0 }}">
+            <div class="tim-kepala">
+              <h3>{{ g.wilayah }}{% if pengguna and pengguna.peran == g.wilayah %} <small>tim Anda</small>{% endif %}</h3>
+              <b class="tim-persen">{{ g.capaian }}%</b>
+            </div>
+            <div class="progres tim-progres" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+                 aria-valuenow="{{ g.capaian }}" aria-label="Capaian {{ g.wilayah }}">
+              <span style="--w: {{ g.capaian }}%"></span>
+            </div>
+            <dl class="tim-angka">
+              <div><dt>Residu aktif</dt><dd>{{ g.n | angka }}</dd></div>
+              <div><dt>Diserahkan</dt><dd>{{ g.serah | angka }}</dd></div>
+              <div><dt>Belum</dt><dd>{{ g.belum | angka }}</dd></div>
+              <div><dt>Sedang diproses</dt><dd>{{ g.proses | angka }}</dd></div>
+              <div><dt>Diserahkan bulan ini</dt><dd>{{ g.bulan_ini | angka }}</dd></div>
+            </dl>
+            <p class="tim-kec">
+              {% for k in g.rinci %}
+                <a href="/residu?kecamatan={{ k.kec | urlencode }}&serah=belum" title="{{ k.belum | angka }} belum diserahkan dari {{ k.n | angka }}">{{ k.kec }} <b>{{ k.belum | angka }}</b></a>
+              {% else %}
+                {{ g.kecamatan | join(', ') }}
+              {% endfor %}
+            </p>
+            <a class="tim-buka" href="/residu?wilayah={{ g.wilayah | urlencode }}&serah=belum">Buka daftar belum diserahkan ›</a>
+          </article>
+        {% endfor %}
+      </div>
+      <p class="dasbor-catatan">
+        <b>Sedang diproses</b> = status "Dalam Proses" atau "Siap Diserahkan" dan belum diserahkan.
+        Angka di samping kecamatan = sisa belum diserahkan (klik untuk membuka daftarnya).
+        {% if d.tim_luar %}{{ d.tim_luar | angka }} berkas tidak masuk pembagian wilayah karena kecamatannya kosong/tidak dikenal.{% endif %}
+      </p>
+    </section>
+
     {# ---------------------------------------------------- per tahun anggaran #}
     <section class="kaca dasbor-tahun muncul" style="--i:4" aria-labelledby="j-tahun">
       <div class="kaca-kepala">
