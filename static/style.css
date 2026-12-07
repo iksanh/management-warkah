@@ -2068,6 +2068,29 @@ details.kartu-lipat[open] > summary { margin-bottom: 12px; }
 .dasbor-hero { grid-column: span 8; grid-row: span 2; }
 .dasbor-bulan, .dasbor-capaian { grid-column: span 4; }
 .dasbor-tahun, .dasbor-tipologi, .dasbor-desa, .dasbor-blanko { grid-column: span 6; }
+.dasbor-tim { grid-column: 1 / -1; }
+.kartu-tim { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.tim {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px;
+  border: 1px solid var(--d-garis); background: rgba(8, 22, 27, .35);
+  animation: muncul .55s var(--d-lekuk) both; animation-delay: calc(420ms + var(--j) * 60ms);
+}
+.tim.milik { border-color: rgba(236, 194, 101, .6); background: rgba(236, 194, 101, .07); }
+.tim-kepala { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.tim-kepala h3 { margin: 0; font-size: 17px; }
+.tim-kepala h3 small { font-size: 11px; font-weight: 600; color: var(--d-emas); margin-left: 4px; }
+.tim-persen { font-size: 24px; font-weight: 800; color: var(--d-emas); font-variant-numeric: tabular-nums; }
+.tim-progres { margin: 0; }
+.tim-angka { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 0; font-size: 12.5px; }
+.tim-angka > div { display: contents; }
+.tim-angka dt { color: var(--d-redup); }
+.tim-angka dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tim-kec { margin: 0; font-size: 11.5px; line-height: 1.7; color: var(--d-redup); }
+.tim-kec a { display: inline-block; margin-right: 8px; color: var(--d-redup); white-space: nowrap; }
+.tim-kec a:hover { color: var(--d-teks); }
+.tim-kec a b { color: var(--d-teks); }
+.tim-buka { margin-top: auto; font-size: 12px; font-weight: 700; color: var(--d-emas); }
+.tim-buka:hover { text-decoration: underline; }
 
 .kaca {
   position: relative;
@@ -2237,7 +2260,11 @@ details.kartu-lipat[open] > summary { margin-bottom: 12px; }
   .dasbor-hero { grid-column: 1 / -1; grid-row: auto; }
   .dasbor-bulan, .dasbor-capaian { grid-column: span 6; }
 }
+@container (max-width: 1180px) {
+  .kartu-tim { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @container (max-width: 860px) {
+  .kartu-tim { grid-template-columns: 1fr; }
   .dasbor-kisi > * { grid-column: 1 / -1 !important; }
   .strip, .strip-kedua { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .strip-sel { border-left: 0; border-top: 1px solid var(--d-garis); }

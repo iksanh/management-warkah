@@ -1613,6 +1613,17 @@ def filter_residu(qp, kecuali=()):
             syarat.append("%s = ?" % kolom)
             par.append(nilai)
 
+    # saringan Tim Wilayah: semua kecamatan wilayah itu sekaligus, dicocokkan
+    # tanpa spasi/tanda baca seperti kunci_kec (BONEPANTAI = Bone Pantai)
+    wl = (qp.get("wilayah") or "").strip() if "wilayah" not in kecuali else ""
+    if wl in auth.WILAYAH_TIM:
+        kunci = [kunci_kec(k) for k in auth.WILAYAH_TIM[wl]]
+        syarat.append(
+            "UPPER(REPLACE(REPLACE(REPLACE(COALESCE(NULLIF(TRIM(w.nama_kecamatan), ''), "
+            "r.kecamatan_teks, ''), ' ', ''), '-', ''), '.', '')) IN (%s)"
+            % ",".join("?" * len(kunci)))
+        par += kunci
+
     t = (qp.get("tipologi") or "").strip() if "tipologi" not in kecuali else ""
     if t:
         s_t, p_t = syarat_tipologi(t)
@@ -1819,8 +1830,34 @@ def data_dasbor_residu(kon, periode):
         "AND substr(" + TGL_SERAH + ", 1, 4) = ? GROUP BY 1 ORDER BY n DESC, 1 LIMIT 5",
         p + [periode])]
 
+    # progres per Tim Wilayah (SK Tim Penyelesaian Residu): dikelompokkan per
+    # kecamatan dulu, lalu kecamatan dipetakan ke wilayahnya
+    tim = {w: {"wilayah": w, "kecamatan": list(kec), "n": 0, "serah": 0, "proses": 0,
+               "bulan_ini": 0, "rinci": []} for w, kec in auth.WILAYAH_TIM.items()}
+    peta_kec = {kunci_kec(k): w for w, daftar in auth.WILAYAH_TIM.items() for k in daftar}
+    luar = 0
+    for x in kon.execute(
+            "SELECT COALESCE(NULLIF(TRIM(w.nama_kecamatan), ''), r.kecamatan_teks, '') kec, "
+            "COUNT(*) n, COALESCE(SUM(r.sudah_diserahkan = 1), 0) serah, "
+            "COALESCE(SUM(r.sudah_diserahkan = 0 AND r.status IN "
+            "('Dalam Proses', 'Siap Diserahkan')), 0) proses, "
+            "COALESCE(SUM(r.sudah_diserahkan = 1 AND substr(" + TGL_SERAH + ", 1, 7) = ?), 0) "
+            "bulan_ini" + aktif + "GROUP BY 1 ORDER BY 2 DESC", [hari_ini()[:7]] + p):
+        w = peta_kec.get(kunci_kec(x["kec"]))
+        if w is None:
+            luar += x["n"]
+            continue
+        g = tim[w]
+        for k in ("n", "serah", "proses", "bulan_ini"):
+            g[k] += x[k]
+        g["rinci"].append({"kec": x["kec"], "n": x["n"], "belum": x["n"] - x["serah"]})
+    for g in tim.values():
+        g["belum"] = g["n"] - g["serah"]
+        g["capaian"] = round(g["serah"] * 100.0 / g["n"], 1) if g["n"] else 0.0
+
     n, serah = t["n"], t["serah"]
     return {
+        "tim": list(tim.values()), "tim_luar": luar,
         "aktif": n, "serah": serah, "belum": n - serah, "tidak_ditemukan": tidak_ditemukan,
         "capaian": round(serah * 100.0 / n, 1) if n else 0.0,
         "blanko": {"ada": t["blanko_ada"], "tidak": t["blanko_tidak"], "belum": t["blanko_belum"]},
@@ -3227,6 +3264,9 @@ def nama_unduh_residu(qp, ekstensi):
     else:
         th = re.sub(r"[^0-9]", "", th)[:4]
         akhir = ("_" + th) if th else ""
+    wl = (qp.get("wilayah") or "").strip()
+    if wl in auth.WILAYAH_TIM:                    # "Wilayah II" -> _wilayah_ii
+        akhir = "_" + wl.lower().replace(" ", "_") + akhir
     return "residu_ptsl%s.%s" % (akhir, ekstensi)
 
 
