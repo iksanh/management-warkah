@@ -65,6 +65,7 @@
             data-alasan="{{ a.alasan | join('\n') if a else '' }}">
       Cek Tipologi
     </button>
+    {% if boleh_kec(r.nama_kecamatan or r.kecamatan_teks) %}
     <button type="button" class="tombol kecil kedua tombol-ubah-opname"
             data-id="{{ r.id }}"
             data-wilayah-id="{{ r.wilayah_id or '' }}"
@@ -90,6 +91,9 @@
           data-konfirmasi="Hapus baris ini dari opname {{ tahun }}?">
       <button type="submit" class="tombol kecil kedua">Hapus</button>
     </form>
+    {% else %}
+    <span class="kecil redup" title="Di luar wilayah kerja akun ini">di luar wilayah</span>
+    {% endif %}
   </td>
 </tr>
 {% else %}

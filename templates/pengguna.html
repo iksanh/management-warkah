@@ -51,13 +51,26 @@
         </select>
       </div>
       <div class="bidang-isian">
+        <label for="sandi_awal">Sandi awal <span class="redup">(boleh kosong)</span></label>
+        <input type="text" id="sandi_awal" name="sandi_awal" minlength="8" autocomplete="off"
+               placeholder="kosongkan = dibuat acak">
+      </div>
+      <div class="bidang-isian">
         <label>&nbsp;</label>
         <button type="submit">Buat akun</button>
       </div>
     </div>
     <p class="kecil redup" style="margin:0">
-      Sandi awal dibuat acak dan ditampilkan satu kali setelah akun tersimpan.
+      Bila Sandi awal dikosongkan, sandi dibuat acak. Sandi awal ditampilkan satu kali
+      setelah akun tersimpan; pemilik akun bisa menggantinya lewat menu Ganti sandi.
       Nama yang sama dengan akun lama akan diperbarui, bukan digandakan.
+    </p>
+    <p class="kecil redup" style="margin:6px 0 0">
+      <strong>Petugas Residu</strong>: seperti Petugas, tetapi hanya bisa membuka menu Residu PTSL.
+      {% for w, kec in wilayah_tim.items() %}
+        <br><strong>{{ w }}</strong>: hanya menu Residu PTSL, dan hanya bisa mengubah berkas di
+        {{ kec | join(', ') }}.
+      {% endfor %}
     </p>
   </form>
 </div>

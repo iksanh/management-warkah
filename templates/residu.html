@@ -385,10 +385,11 @@
         <tr class="baris-data" data-id="{{ r.id }}">
           <td class="tengah kol-centang">
             <input type="checkbox" class="c-blanko" data-id="{{ r.id }}"
-                   title="Blanko sertipikat ada" {{ 'checked' if r.blanko_ada == 'Ada' }}>
+                   title="Blanko sertipikat ada" {{ 'checked' if r.blanko_ada == 'Ada' }}
+                   {{ 'disabled' if not boleh_kec(r.nama_kecamatan or r.kecamatan_teks) }}>
           </td>
           <td class="nowrap mono">
-            {% if r.bidang_id %}
+            {% if r.bidang_id and not hanya_residu %}
               <a href="/bidang/{{ r.bidang_id }}">{{ r.nomor_hak }}</a>
             {% else %}
               {{ r.nomor_hak or r.nomor_hak_asli }}
@@ -410,9 +411,13 @@
           </td>
           <td class="nowrap sel-status">{% include "bagian_status_residu.html" %}</td>
           <td class="tengah">
+            {% if boleh_kec(r.nama_kecamatan or r.kecamatan_teks) %}
             <button type="button" class="tombol kecil kedua buka-rinci"
                     data-target="rinci-{{ r.id }}"
                     title="Ubah tindak lanjut dan catatan baris ini">Ubah</button>
+            {% else %}
+            <span class="kecil redup" title="Di luar wilayah kerja akun ini">di luar wilayah</span>
+            {% endif %}
           </td>
         </tr>
       {% else %}

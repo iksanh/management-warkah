@@ -2,7 +2,9 @@
 
     python kelola_pengguna.py awal                     buat akun admin + 4 petugas
     python kelola_pengguna.py daftar                   tampilkan semua akun
-    python kelola_pengguna.py tambah "Nama" username [Admin|Petugas]
+    python kelola_pengguna.py tambah "Nama" username [Peran] [sandi]
+                                                       Peran: Admin, Petugas, Petugas Residu,
+                                                       "Wilayah I" s/d "Wilayah IV"
     python kelola_pengguna.py sandi username           atur ulang sandi (acak)
     python kelola_pengguna.py peran username Admin     ubah peran
     python kelola_pengguna.py nonaktif username        matikan akun
@@ -44,12 +46,12 @@ def atur_sandi(kon, username, sandi=None):
     return sandi
 
 
-def tambah(kon, nama, username, peran="Petugas"):
+def tambah(kon, nama, username, peran="Petugas", sandi=None):
     if peran not in auth.PERAN:
         print("Peran harus salah satu dari:", ", ".join(auth.PERAN))
         return
     ada = kon.execute("SELECT id FROM petugas WHERE nama = ?", (nama,)).fetchone()
-    sandi = auth.sandi_acak()
+    sandi = sandi if sandi and len(sandi) >= 8 else auth.sandi_acak()
     if ada:
         kon.execute("UPDATE petugas SET username=?, sandi=?, peran=?, aktif=1, "
                     "sandi_diubah_pada=? WHERE id=?",
@@ -79,7 +81,8 @@ def main(argv):
     elif perintah == "daftar":
         daftar(kon)
     elif perintah == "tambah" and len(argv) >= 4:
-        tambah(kon, argv[2], argv[3], argv[4] if len(argv) > 4 else "Petugas")
+        tambah(kon, argv[2], argv[3], argv[4] if len(argv) > 4 else "Petugas",
+               argv[5] if len(argv) > 5 else None)
     elif perintah == "sandi" and len(argv) >= 3:
         baru = atur_sandi(kon, argv[2], argv[3] if len(argv) > 3 else None)
         if baru:

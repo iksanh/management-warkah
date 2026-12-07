@@ -9,7 +9,11 @@
     Anda masuk sebagai <strong>{{ pengguna.nama }}</strong> dengan peran
     <strong>{{ pengguna.peran }}</strong>. Hubungi Admin bila memerlukan akses ini.
   </p>
-  <a href="/" class="tombol kedua">Kembali ke beranda</a>
+  {% if hanya_residu %}
+    <a href="/residu/dashboard" class="tombol kedua">Ke Dashboard residu</a>
+  {% else %}
+    <a href="/" class="tombol kedua">Kembali ke beranda</a>
+  {% endif %}
 </div>
 
 {% endblock %}
