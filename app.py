@@ -60,6 +60,52 @@ def tolak(request: Request, pesan="Halaman ini hanya untuk Admin."):
                                       konteks(request, pesan=pesan), status_code=403)
 
 
+# ------------------------------------------- akun khusus Tim Residu PTSL
+# Halaman yang boleh dibuka akun Petugas Residu dan akun Wilayah I-IV.
+JALUR_RESIDU = ("/residu", "/opname", "/ganti-sandi")
+PESAN_TANPA_AKSES = "Anda tidak memiliki akses."
+
+
+def hanya_residu(request: Request) -> bool:
+    """Akun yang hanya boleh membuka menu Residu PTSL."""
+    p = pengguna(request)
+    return bool(p and p["peran"] in auth.PERAN_RESIDU_SAJA)
+
+
+def kunci_kec(nama) -> str:
+    """Nama kecamatan tanpa spasi/tanda baca, huruf besar: 'Bone Pantai',
+    'BONEPANTAI', dan 'bone pantai' dianggap sama."""
+    return re.sub(r"[^A-Z]", "", (nama or "").upper())
+
+
+def cakupan(request: Request):
+    """Kunci kecamatan yang boleh diubah akun wilayah; None = tanpa batas."""
+    p = pengguna(request)
+    if p and p["peran"] in auth.WILAYAH_TIM:
+        return {kunci_kec(k) for k in auth.WILAYAH_TIM[p["peran"]]}
+    return None
+
+
+def boleh_kec(request: Request, kecamatan) -> bool:
+    c = cakupan(request)
+    return c is None or kunci_kec(kecamatan) in c
+
+
+def kec_residu(kon, rid):
+    r = kon.execute(
+        "SELECT COALESCE(NULLIF(TRIM(w.nama_kecamatan), ''), r.kecamatan_teks) AS kec "
+        "FROM residu r LEFT JOIN wilayah w ON w.id = r.wilayah_id WHERE r.id = ?",
+        (rid,)).fetchone()
+    return r["kec"] if r else None
+
+
+def pesan_luar_wilayah(request: Request) -> str:
+    p = pengguna(request)
+    return ("Berkas ini di luar wilayah kerja %s (%s). Akun wilayah hanya bisa "
+            "mengubah berkas di kecamatan wilayahnya sendiri."
+            % (p["peran"], ", ".join(auth.WILAYAH_TIM[p["peran"]])))
+
+
 def hari_ini() -> str:
     return date.today().isoformat()
 
@@ -79,6 +125,9 @@ def konteks(request: Request, **tambahan):
         "pengguna": pengguna(request),
         "petugas_aktif": petugas_aktif(request),
         "admin": is_admin(request),
+        "hanya_residu": hanya_residu(request),
+        "wilayah_tim": auth.WILAYAH_TIM,
+        "boleh_kec": lambda kec: boleh_kec(request, kec),
         "pilihan": db.PILIHAN,
         "path": request.url.path,
     }
@@ -2178,6 +2227,12 @@ async def simpan_residu(request: Request):
             return JSONResponse({"ok": False, "pesan": "Data residu tidak ditemukan"},
                                 status_code=404)
         return Response("Data residu tidak ditemukan", status_code=404)
+    if not boleh_kec(request, kec_residu(kon, rid)):
+        kon.close()
+        if minta_json(request):
+            return JSONResponse({"ok": False, "pesan": pesan_luar_wilayah(request)},
+                                status_code=403)
+        return tolak(request, pesan_luar_wilayah(request))
     try:
         nilai[KOLOM_KERJA.index("tanggal_serah")] = cek_tanggal_serah(
             serah, nilai[KOLOM_KERJA.index("tanggal_serah")])
@@ -2244,6 +2299,9 @@ async def centang_blanko(request: Request):
     kon = db.sambung()
     n = 0
     for rid in diubah:
+        # akun wilayah: baris di luar wilayahnya dilewati
+        if not boleh_kec(request, kec_residu(kon, int(rid))):
+            continue
         ada = "Ada" if form.get("blanko_" + rid) == "1" else "Tidak Ada"
         cur = kon.execute(
             "UPDATE residu SET blanko_ada = ?, blanko_petugas = ?, "
@@ -3797,6 +3855,17 @@ async def opname_beranda(request: Request):
 async def opname_buka(request: Request):
     """Buka satu tahun untuk opname (atau langsung lanjut bila sudah dibuka)."""
     form = await request.form()
+    if cakupan(request) is not None:
+        try:
+            tahun = int(form.get("tahun"))
+        except (TypeError, ValueError):
+            tahun = 0
+        kon = db.sambung()
+        sudah = opname_info(kon, tahun) is not None if tahun in TAHUN_OPNAME else False
+        kon.close()
+        if not sudah:
+            return tolak(request, "Membuka tahun opname baru hanya bisa dilakukan "
+                                  "Admin atau Petugas.")
     try:
         tahun = int(form.get("tahun"))
         if tahun not in TAHUN_OPNAME:
@@ -3934,7 +4003,7 @@ async def opname_baris_json(request: Request):
     html = templates.get_template("bagian_opname_baris.html").render(
         baris=baris, tahun=tahun, peta_catatan=peta_catatan, analisis=analisis,
         petugas_input=petugas_input, disetujui=disetujui, status_tampil=status_tampil_tipologi,
-        admin=is_admin(request))
+        admin=is_admin(request), boleh_kec=lambda kec: boleh_kec(request, kec))
     return JSONResponse({"jumlah": len(baris), "total": total_jumlah, "html": html})
 
 
@@ -4013,6 +4082,8 @@ async def opname_simpan_baris(request: Request):
     galat, luas = None, None
     if w is None:
         galat = "Desa/Kelurahan belum dipilih."
+    elif not boleh_kec(request, w["nama_kecamatan"]):
+        galat = pesan_luar_wilayah(request).replace("Berkas ini", "Desa ini")
     elif jh is None:
         galat = "Jenis hak belum dipilih."
     elif not nomor_hak and not nomor_berkas:
@@ -4071,6 +4142,9 @@ async def opname_ubah_baris(request: Request):
     if r is None or r["sumber"] != SUMBER_OPNAME:
         kon.close()
         return tolak(request, "Baris ini tidak bisa diubah dari sini.")
+    if not boleh_kec(request, kec_residu(kon, rid)):
+        kon.close()
+        return tolak(request, pesan_luar_wilayah(request))
     form = await request.form()
 
     wid = form.get("wilayah_id")
@@ -4090,6 +4164,8 @@ async def opname_ubah_baris(request: Request):
     galat, luas = None, None
     if w is None:
         galat = "Desa/Kelurahan belum dipilih."
+    elif not boleh_kec(request, w["nama_kecamatan"]):
+        galat = pesan_luar_wilayah(request).replace("Berkas ini", "Desa ini")
     elif jh is None:
         galat = "Jenis hak belum dipilih."
     elif not nomor_hak and not nomor_berkas:
@@ -4132,6 +4208,10 @@ async def opname_hapus_baris(request: Request):
         kon.close()
         return JSONResponse({"ok": False, "pesan": "Baris ini tidak bisa dihapus dari sini."},
                             status_code=400)
+    if not boleh_kec(request, kec_residu(kon, rid)):
+        kon.close()
+        return JSONResponse({"ok": False, "pesan": pesan_luar_wilayah(request)},
+                            status_code=403)
     kon.execute("DELETE FROM residu WHERE id = ?", (rid,))
     tulis_log(kon, petugas_aktif(request), "Hapus baris opname fisik residu %d" % tahun,
              r["bidang_id"], "nomor hak %s" % (r["nomor_hak"] or "-"))
@@ -4742,6 +4822,8 @@ async def masuk(request: Request):
 
     request.session.clear()
     request.session["uid"] = r["id"]
+    if r["peran"] in auth.PERAN_RESIDU_SAJA and not tujuan.startswith(JALUR_RESIDU):
+        tujuan = "/residu/dashboard"
     return RedirectResponse(tujuan, status_code=303)
 
 
@@ -4894,7 +4976,9 @@ async def simpan_pengguna(request: Request):
             bentrok = kon.execute(
                 "SELECT id FROM petugas WHERE nama = ? OR username = ?",
                 (nama, akun)).fetchone()
-            sandi = auth.sandi_acak()
+            sandi = (form.get("sandi_awal") or "").strip()
+            if len(sandi) < 8:
+                sandi = auth.sandi_acak()
             if bentrok:
                 kon.execute("UPDATE petugas SET username=?, sandi=?, peran=?, aktif=1, "
                             "sandi_diubah_pada=? WHERE id=?",
@@ -4905,7 +4989,7 @@ async def simpan_pengguna(request: Request):
                             (nama, akun, auth.buat_sandi(sandi), peran,
                              sekarang(), sekarang()))
             tulis_log(kon, p["nama"], "Tambah/ubah akun", None, akun)
-            tujuan = "/pengguna?sandi=%s&untuk=%s" % (sandi, akun)
+            tujuan = "/pengguna?sandi=%s&untuk=%s" % (quote(sandi, safe=""), akun)
 
     elif aksi == "ubah":
         try:
@@ -5007,6 +5091,10 @@ class WajibMasuk(BaseHTTPMiddleware):
             kon.close()
             if r and r["aktif"] == 1:
                 request.state.pengguna = dict(r)
+                # akun Tim Residu hanya boleh membuka menu Residu PTSL
+                if (r["peran"] in auth.PERAN_RESIDU_SAJA
+                        and not jalur.startswith(JALUR_RESIDU)):
+                    return tolak(request, PESAN_TANPA_AKSES)
                 return await call_next(request)
             request.session.clear()
 

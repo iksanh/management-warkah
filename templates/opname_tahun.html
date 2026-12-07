@@ -46,7 +46,7 @@
         <label for="op-kecamatan">Kecamatan</label>
         <select id="op-kecamatan">
           <option value="">Semua kecamatan</option>
-          {% for k in wilayah | map(attribute='nama_kecamatan') | unique %}
+          {% for k in wilayah | map(attribute='nama_kecamatan') | unique if boleh_kec(k) %}
             <option value="{{ k }}">{{ k }}</option>
           {% endfor %}
         </select>
@@ -55,7 +55,7 @@
         <label for="op-desa">Desa/Kelurahan</label>
         <select id="op-desa" name="wilayah_id" required>
           <option value="">— pilih desa/kelurahan —</option>
-          {% for w in wilayah %}
+          {% for w in wilayah if boleh_kec(w.nama_kecamatan) %}
             <option value="{{ w.id }}" data-kecamatan="{{ w.nama_kecamatan }}">
               {{ w.nama_desa }} ({{ w.nama_kecamatan }})
             </option>

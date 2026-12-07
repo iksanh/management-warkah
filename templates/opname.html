@@ -65,6 +65,8 @@
                     Ubah target
                   </button>
                 {% endif %}
+              {% elif wilayah_tim.get(pengguna.peran) %}
+                <span class="kecil redup">belum dibuka</span>
               {% else %}
                 <button type="button" class="tombol kecil mulai-opname" data-tahun="{{ t.tahun }}">
                   Mulai Opname

@@ -9,8 +9,23 @@ import string
 ITERASI = 200_000
 ALGORITMA = "pbkdf2_sha256"
 
+# Tim Penyelesaian Residu PTSL (SK Kepala Kantor, Desember 2026): satu akun
+# bersama per wilayah, dipakai koordinator, sekretaris, dan anggotanya. Akun
+# wilayah hanya boleh mengubah berkas residu di kecamatan wilayahnya sendiri.
+WILAYAH_TIM = {
+    "Wilayah I": ("Pinogu", "Suwawa Timur"),
+    "Wilayah II": ("Bone Pantai", "Suwawa Selatan", "Suwawa Tengah", "Tilongkabila",
+                   "Suwawa", "Kabila Bone"),
+    "Wilayah III": ("Bone Raya", "Bone", "Bulawa"),
+    "Wilayah IV": ("Bulango Ulu", "Bulango Utara", "Kabila", "Botupingge",
+                   "Bulango Timur", "Tapa", "Bulango Selatan"),
+}
+
 # urutan menentukan pilihan bawaan pada borang tambah akun
-PERAN = ["Petugas", "Admin"]
+PERAN = ["Petugas", "Petugas Residu", *WILAYAH_TIM, "Admin"]
+
+# peran yang hanya boleh membuka menu Residu PTSL; menu lain ditolak
+PERAN_RESIDU_SAJA = {"Petugas Residu", *WILAYAH_TIM}
 
 
 def buat_sandi(sandi: str) -> str:
