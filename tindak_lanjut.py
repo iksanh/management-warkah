@@ -1051,7 +1051,8 @@ def susun(jenis, ctx):
 
 
 def pakai_moto(jenis):
-    return jenis == "pengumuman"
+    """Semua surat/berita acara memakai moto di kaki halaman."""
+    return True
 
 
 # ================================================================== keluaran Word
@@ -1556,3 +1557,137 @@ CSS_PRATINJAU = """
 @media print{.sr-wadah{background:none;padding:0;gap:0}.sr-hal{box-shadow:none;page-break-after:always;
  min-height:auto}.sr-alat{display:none}@page{size:A4;margin:0}}
 """
+
+
+# ================================================================== kekurangan internal
+# Kekurangan yang diselesaikan di kantor sendiri (penandatanganan risalah oleh
+# panitia, buku tanah/sertipikat belum ditandatangani/dicetak, perbaikan data
+# di KKP, ...) tidak boleh ikut tercetak sebagai "hal yang perlu dilengkapi"
+# peserta. Dikenali dari kata kuncinya supaya catatan ketikan bebas juga
+# tertangkap.
+POLA_INTERNAL = re.compile(
+    r"risalah|ajudikasi|panitia|\bwaka\b|sekretaris|pengumpul data|puldadis|"
+    r"buku\s*tanah|\bbt\b|sertip?i?kat\b[^.;]*\bbelum\s+(di)?(ttd|tanda\s*tangan|tandatangan|cetak)|"
+    r"belum\s+(di)?cetak|cetak\s+ulang|\bkkp\b|validasi|\bentri\b|\bscan\b|"
+    r"\bpbt\b|peta\s+bidang|surat\s+ukur|\btte\b|\bparaf\b|seksi\s+lain|"
+    r"salah\s+tulis|data\s+pemegang\s+hak\s+ganda|kepala\s+kantor|\bkakan\b|\bkasi\b|"
+    r"\bkasubsi\b|\bkorsub\b|\bpejabat\b|blanko",
+    re.I)
+
+
+def adalah_internal(teks):
+    """True bila kekurangan ini urusan kantor, bukan untuk dilengkapi peserta."""
+    return bool(POLA_INTERNAL.search(teks or ""))
+
+
+# ================================================================== surat unggahan
+# Surat/berita acara/daftar penyerahan yang dibuat di luar menu persuratan bisa
+# diunggah; teksnya dibaca untuk mengenali jenis dokumen, nomor, tanggal, dan
+# berkas (nomor berkas/tahun atau nomor hak) yang dimuatnya.
+JENIS_UNGGAH = {
+    "penyerahan": "Bukti penyerahan sertipikat (berita acara/daftar tanda terima)",
+}
+
+
+def _teks_docx(data):
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        xml = z.read("word/document.xml").decode("utf-8", "ignore")
+    xml = re.sub(r"</w:p>|<w:br[^>]*/>|<w:tab/>|</w:tc>", "\n", xml)
+    teks = re.sub(r"<[^>]+>", "", xml)
+    return (teks.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", '"').replace("&apos;", "'"))
+
+
+def _teks_pdf(data):
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        return ""
+    try:
+        return "\n".join((h.extract_text() or "") for h in PdfReader(io.BytesIO(data)).pages)
+    except Exception:  # berkas rusak/terkunci: anggap tanpa teks
+        return ""
+
+
+def _teks_xlsx(data):
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    baris = []
+    for ws in wb.worksheets:
+        for r in ws.iter_rows(values_only=True):
+            sel = [str(x) for x in r if x not in (None, "")]
+            if sel:
+                baris.append("\t".join(sel))
+    return "\n".join(baris)
+
+
+def teks_berkas(nama, data):
+    """Teks dari berkas unggahan (.docx/.pdf/.xlsx/.txt/.csv); "" bila tidak terbaca
+    (mis. PDF hasil pindai tanpa lapisan teks)."""
+    ext = os.path.splitext(nama or "")[1].lower()
+    try:
+        if ext == ".docx":
+            return _teks_docx(data)
+        if ext == ".pdf":
+            return _teks_pdf(data)
+        if ext in (".xlsx", ".xlsm"):
+            return _teks_xlsx(data)
+        if ext in (".txt", ".csv"):
+            return data.decode("utf-8", "ignore")
+    except Exception:
+        return ""
+    return ""
+
+
+_BULAN_RE = "|".join(BULAN[1:])
+
+
+def tebak_jenis(teks):
+    t = re.sub(r"\s+", " ", teks or "").lower()
+    if "pindah kluster" in t:
+        return "ba_pindah_kluster"
+    if "berita acara pembatalan" in t or "pembatalan nomor hak" in t:
+        return "ba_pembatalan"
+    if "pengembalian blanko" in t:
+        return "ba_pengembalian_blanko"
+    if re.search(r"serah terima|tanda terima|telah (di)?terima|daftar penyerahan|"
+                 r"berita acara penyerahan|telah diserahkan", t):
+        return "penyerahan"
+    if "perlu dilengkapi" in t or "penyelesaian berkas" in t or "melengkapi" in t:
+        return "pemberitahuan_lengkapi"
+    if "bphtb" in t:
+        return "bphtb_peserta"
+    if "pengumuman" in t:
+        return "pengumuman"
+    if "pemberitahuan" in t:
+        return "pemberitahuan_peserta"
+    return ""
+
+
+def norm_hak(teks):
+    """Nomor hak tanpa spasi, tanpa titik di ujung, dan tanpa nol di depan tiap bagian."""
+    bagian = [b for b in re.sub(r"\s", "", teks or "").strip(".").split(".") if b]
+    return ".".join(b.lstrip("0") or "0" for b in bagian)
+
+
+def baca_surat(teks):
+    """Jenis tebakan, nomor, tanggal (ISO), nomor hak, dan (nomor berkas, tahun)."""
+    teks = teks or ""
+    hasil = {"jenis": tebak_jenis(teks), "nomor": "", "tanggal": "", "hak": set(),
+             "berkas": set()}
+    m = re.search(r"Nomor\s*:[ \t]*([^\n]+)", teks, re.I)
+    if m:
+        nomor = re.split(r"%s|\t" % re.escape(TEMPAT), m.group(1))[0]
+        hasil["nomor"] = nomor.strip(" .:")[:80]
+    m = re.search(r"\b(\d{1,2})\s+(%s)\s+(\d{4})\b" % _BULAN_RE, teks, re.I)
+    if m:
+        bln = [b.lower() for b in BULAN].index(m.group(2).lower())
+        try:
+            hasil["tanggal"] = date(int(m.group(3)), bln, int(m.group(1))).isoformat()
+        except ValueError:
+            pass
+    for m in re.finditer(r"\b\d{2}\s?\.\s?\d{2}(?:\s?\.\s?\d+)+", teks):
+        hasil["hak"].add(norm_hak(m.group(0)))
+    for m in re.finditer(r"\b(\d{1,6})\s*/\s*(20[0-4]\d)\b", teks):
+        hasil["berkas"].add((m.group(1).lstrip("0") or "0", m.group(2)))
+    return hasil

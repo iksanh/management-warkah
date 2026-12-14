@@ -10,7 +10,11 @@
 <p class="jelas">{{ s.tipologi }} · Desa {{ s.desa }}, Kec. {{ s.kecamatan }} · {{ berkas | length }} berkas ·
   {{ dok.lampiran }} · dibuat {{ s.dibuat_oleh }} ({{ s.dibuat_pada }})</p>
 
-{% if baru %}
+{% if unggahan %}
+  <div class="pesan">Surat ini <strong>diunggah</strong>, bukan disusun di aplikasi:
+    <a href="/residu/tindak-lanjut/unggahan/{{ unggahan.id }}" target="_blank" rel="noopener">{{ unggahan.nama }}</a>.</div>
+{% endif %}
+{% if baru and not unggahan %}
   <div class="pesan sukses">Surat tercatat di progres. Berkas Word sedang diunduh —
     bila tidak muncul, klik <a href="/residu/tindak-lanjut/surat/{{ s.id }}.docx">Unduh Word</a>.
     {% if dok.batas and not s.tanggal_kirim %}Isi <strong>tanggal diterima</strong> di bawah begitu surat sampai,
@@ -20,10 +24,12 @@
 {% if tersimpan %}<div class="pesan sukses">Perubahan tersimpan.</div>{% endif %}
 {% if s.status == 'batal' %}<div class="pesan awas">Surat ini dibatalkan, tidak dihitung di progres.</div>{% endif %}
 
+{% if not unggahan %}
 <div class="deret-tombol" style="margin-bottom:14px">
   <a class="tombol" href="/residu/tindak-lanjut/surat/{{ s.id }}.docx">Unduh Word</a>
   <a class="tombol kedua" href="/residu/tindak-lanjut/surat/{{ s.id }}/pratinjau" target="_blank" rel="noopener">Pratinjau</a>
 </div>
+{% endif %}
 
 {% if dok.batas %}
 <div class="kartu">

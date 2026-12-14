@@ -46,8 +46,11 @@
             <td>
               <textarea name="kurang_{{ r.id }}" rows="{{ [2, r.kurang | length] | max }}" class="tlt-kurang"
                         placeholder="tidak ada catatan kekurangan">{{ r.kurang | join('\n') }}</textarea>
+              {% if r.hanya_kantor %}
+                <div class="kecil"><span class="tanda abu">urusan kantor</span> kekurangannya hanya internal — tidak perlu surat melengkapi.</div>
+              {% endif %}
               {% if r.internal %}
-                <div class="kecil redup">Catatan internal (tidak dicetak): {{ r.internal | join('; ') }}</div>
+                <div class="kecil redup">Catatan internal, tidak dicetak di surat: {{ r.internal | join('; ') }}</div>
               {% endif %}
             </td>
             <td>

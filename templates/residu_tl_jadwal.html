@@ -1,0 +1,131 @@
+{% extends "dasar.html" %}
+{% block judul %}{{ ('Jadwal penyerahan #' ~ j.id) if j else 'Jadwal penyerahan baru' }} — Tindak Lanjut Tipologi{% endblock %}
+{% block isi %}
+
+<p class="kecil" style="margin:0 0 6px"><a href="/residu/tindak-lanjut/progres">← Progres &amp; jadwal</a></p>
+{% if j %}
+<h1>Penyerahan sertipikat · Desa {{ desa }} <span class="redup" style="font-weight:400">#{{ j.id }}</span></h1>
+<p class="jelas">Kec. {{ kec }} · {{ j.tanggal | tanggal }}{{ (' pukul ' ~ j.jam) if j.jam }} ·
+  dibuat {{ j.dibuat_oleh }}{% if j.catatan %} · {{ j.catatan }}{% endif %}</p>
+{% else %}
+<h1>Jadwal penyerahan baru</h1>
+<p class="jelas">Atur tanggal, jam, tempat, dan petugas penyerahan sertipikat satu desa, lalu centang berkasnya.
+  Tidak harus berasal dari surat yang disusun di menu ini.</p>
+{% endif %}
+
+{% if baru %}<div class="pesan sukses">Jadwal tersimpan.</div>{% endif %}
+{% if tersimpan is not none %}<div class="pesan sukses">Perubahan tersimpan{% if tersimpan|int > 0 %}; {{ tersimpan }} berkas dicatat <strong>sudah diserahkan</strong> di Daftar residu{% endif %}.</div>{% endif %}
+{% if unggahan %}<p class="kecil">Berkas unggahan: <a href="/residu/tindak-lanjut/unggahan/{{ unggahan.id }}" target="_blank" rel="noopener">{{ unggahan.nama }}</a></p>{% endif %}
+
+{% if not j and not kunci %}
+<div class="kartu">
+  <form method="get" class="saring">
+    <div class="bidang-isian" style="min-width:280px">
+      <label for="d">Desa</label>
+      <select id="d" name="d" onchange="this.form.submit()">
+        <option value="">— pilih desa —</option>
+        {% for k, nama in desa_pilihan %}<option value="{{ k }}">{{ nama }}</option>{% endfor %}
+      </select>
+    </div>
+  </form>
+</div>
+{% else %}
+<form method="post" action="{{ ('/residu/tindak-lanjut/jadwal/' ~ j.id) if j else '/residu/tindak-lanjut/jadwal/baru' }}">
+  {% if not j %}<input type="hidden" name="d" value="{{ kunci }}">{% endif %}
+  <div class="kartu">
+    <h2>{{ 'Jadwal' if j else 'Jadwal · Desa ' ~ desa ~ ' (' ~ kec ~ ')' }}</h2>
+    <div class="tlt-isian">
+      <div class="bidang-isian">
+        <label for="f-tgl">Tanggal penyerahan</label>
+        <input type="date" id="f-tgl" name="tanggal" value="{{ j.tanggal if j else '' }}" required
+               {% if not admin %}min="{{ hari_ini() }}"{% endif %}>
+        {% if admin %}<small class="redup">Admin boleh memilih tanggal yang sudah lewat untuk mencatat penyerahan yang sudah terjadi.</small>{% endif %}
+      </div>
+      <div class="bidang-isian">
+        <label for="f-jam">Jam</label>
+        <input type="time" id="f-jam" name="jam" value="{{ j.jam if j and j.jam else '' }}">
+      </div>
+      <div class="bidang-isian">
+        <label for="f-tempat">Tempat</label>
+        <input type="text" id="f-tempat" name="tempat" value="{{ j.tempat if j and j.tempat else '' }}" placeholder="mis. Kantor Desa {{ desa }}">
+      </div>
+      <div class="bidang-isian">
+        <label for="f-ptg">Petugas penyerahan</label>
+        {% if admin %}
+        <select id="f-ptg" name="petugas">
+          <option value="">— pilih —</option>
+          {% for n in petugas %}<option value="{{ n }}" {{ 'selected' if j and j.petugas == n }}>{{ n }}</option>{% endfor %}
+        </select>
+        {% else %}
+        <input type="text" id="f-ptg" value="{{ (j.petugas if j and j.petugas) or pengguna.nama }}" disabled>
+        <small class="redup">Petugas lain hanya bisa dipilih Admin.</small>
+        {% endif %}
+      </div>
+      <div class="bidang-isian">
+        <label for="f-damping">Petugas pendamping</label>
+        <input type="text" id="f-damping" name="pendamping" value="{{ j.pendamping if j and j.pendamping else '' }}" placeholder="boleh dikosongkan">
+      </div>
+      <div class="bidang-isian">
+        <label for="f-status">Status</label>
+        <select id="f-status" name="status">
+          {% for k, lab in status_jadwal %}<option value="{{ k }}" {{ 'selected' if (j and j.status == k) or (not j and k == 'rencana') }}>{{ lab }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="bidang-isian" style="grid-column:1/-1">
+        <label for="f-cat">Catatan</label>
+        <input type="text" id="f-cat" name="catatan" value="{{ j.catatan if j and j.catatan else '' }}">
+      </div>
+    </div>
+  </div>
+
+  <div class="kartu rapat">
+    <div class="tlt-kepala" style="padding:14px 16px 0">
+      <h2>Berkas Desa {{ desa }}</h2>
+      <span class="kecil redup">Centang berkas yang ikut jadwal ini.{% if j %} Isi hasilnya sesudah penyerahan —
+        yang ditandai <strong>Sudah diserahkan</strong> otomatis tercatat di Daftar residu (tanggal &amp; petugas jadwal ini).{% endif %}</span>
+    </div>
+    <div class="gulir">
+      <table class="tlt-tabel">
+        <thead><tr><th><input type="checkbox" id="tlt-semua" title="Pilih semua"></th>
+          <th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang hak</th><th>Tipologi</th><th>Progres</th>
+          {% if j %}<th>Hasil</th><th>Penerima</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for x in berkas %}
+          <tr class="{{ 'tlt-selesai' if x.sudah_diserahkan }}">
+            <td><input type="checkbox" name="rid" value="{{ x.id }}" class="tlt-pilih" {{ 'checked' if x.dipilih }}></td>
+            <td class="mono nowrap">{{ x.nomor_berkas or '—' }}</td>
+            <td>{{ x.tahun or '—' }}</td>
+            <td class="mono kecil nowrap">{{ x.nomor_hak or x.nomor_hak_asli or '—' }}</td>
+            <td>{{ x.nama_pemegang or x.pemilik_akhir or '—' }}</td>
+            <td class="nowrap">{{ x.kode | join(', ') }}</td>
+            <td>{% if x.sudah_diserahkan %}<span class="tanda hijau">Sudah diserahkan</span>
+                  <div class="kecil redup">{{ x.tanggal_serah | tanggal if x.tanggal_serah }}{{ (' · ' ~ x.petugas) if x.petugas }}</div>
+                {% elif x.st %}<span class="tanda {{ x.st.warna }}">{{ x.st.label }}</span>
+                  {% if x.st.ket %}<div class="kecil redup">{{ x.st.ket }}</div>{% endif %}{% endif %}</td>
+            {% if j %}
+            <td><select name="hasil_{{ x.id }}">
+              {% for k, lab in hasil_serah %}<option value="{{ k }}" {{ 'selected' if (x.anggota and (x.anggota.hasil or '') == k) }}>{{ lab }}</option>{% endfor %}
+            </select></td>
+            <td><input type="text" name="penerima_{{ x.id }}" value="{{ x.anggota.penerima if x.anggota and x.anggota.penerima else '' }}" placeholder="nama penerima" style="min-width:140px"></td>
+            {% endif %}
+          </tr>
+        {% else %}
+          <tr><td colspan="9" class="kosong">Tidak ada berkas bertipologi di desa ini.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="deret-tombol"><button type="submit" class="tombol">{{ 'Simpan' if j else 'Buat jadwal' }}</button>
+    <a class="tombol kedua" href="/residu/tindak-lanjut/progres">Batal</a></div>
+</form>
+<script>
+(function () {
+  var semua = document.getElementById('tlt-semua');
+  if (semua) semua.addEventListener('change', function () {
+    document.querySelectorAll('.tlt-pilih').forEach(function (c) { c.checked = semua.checked; });
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,157 @@
+{% extends "dasar.html" %}
+{% block judul %}Unggah surat — Tindak Lanjut Tipologi{% endblock %}
+{% block isi %}
+
+<p class="kecil" style="margin:0 0 6px"><a href="/residu/tindak-lanjut/progres">← Progres &amp; jadwal</a></p>
+<h1>Unggah surat</h1>
+<p class="jelas">Untuk surat, berita acara, atau daftar penyerahan yang dibuat di luar menu persuratan.
+  Aplikasi membaca isinya (nomor berkas/tahun dan nomor hak), mencari berkasnya, lalu mencatat
+  progresnya: <strong>sudah diserahkan</strong>, <strong>sudah diumumkan/diberitahukan untuk dilengkapi</strong>
+  (hitungan batas waktu berjalan), atau BA pembatalan/pindah kluster — tergantung jenis suratnya.</p>
+
+{% if galat %}<div class="pesan galat">{{ galat }}</div>{% endif %}
+
+{% if not u %}
+<div class="kartu">
+  <form method="post" enctype="multipart/form-data">
+    <div class="bidang-isian">
+      <label for="berkas">Berkas surat</label>
+      <input type="file" id="berkas" name="berkas" required
+             accept=".pdf,.docx,.xlsx,.xlsm,.txt,.csv,.jpg,.jpeg,.png">
+      <small class="redup">PDF, Word (.docx), atau Excel; maks. 15 MB. PDF hasil pindai/foto tetap bisa diunggah,
+        tetapi berkasnya dipilih manual karena tulisannya tidak terbaca mesin.</small>
+    </div>
+    <div class="deret-tombol" style="margin-top:12px"><button type="submit" class="tombol">Unggah &amp; baca</button></div>
+  </form>
+</div>
+{% else %}
+
+<div class="kartu">
+  <p style="margin-top:0"><strong>{{ u.nama }}</strong>
+    <span class="redup kecil">({{ (u.ukuran / 1024) | round | int }} KB)</span> ·
+    <a href="/residu/tindak-lanjut/unggahan/{{ u.id }}" target="_blank" rel="noopener">buka berkas</a></p>
+  {% if terbaca %}
+    <p class="kecil" style="margin:0">Terbaca: jenis <strong>{{ dict(jenis_pilihan).get(info.jenis, 'tidak dikenali') }}</strong>
+      {% if info.nomor %}· nomor <span class="mono">{{ info.nomor }}</span>{% endif %}
+      {% if info.tanggal %}· tanggal {{ info.tanggal | tanggal }}{% endif %}
+      · {{ jumlah_cocok }} berkas cocok dari {{ info.berkas | length }} nomor berkas dan {{ info.hak | length }} nomor hak yang tertulis.</p>
+  {% else %}
+    <div class="pesan awas" style="margin-bottom:0">Tulisan di berkas ini tidak terbaca mesin (mis. hasil pindai).
+      Pilih desanya atau ketik nomor berkas/tahun di bawah, lalu klik <em>Cari berkas</em>.</div>
+  {% endif %}
+</div>
+
+<div class="kartu">
+  <h2>Cari berkas lain</h2>
+  <form method="post" enctype="multipart/form-data" class="baris-borang">
+    <input type="hidden" name="unggah_id" value="{{ u.id }}">
+    <input type="hidden" name="jenis" value="{{ jenis }}">
+    <div class="bidang-isian" style="min-width:260px">
+      <label for="d">Tampilkan semua berkas desa</label>
+      <select id="d" name="d">
+        <option value="">—</option>
+        {% for k, nama in desa_pilihan %}<option value="{{ k }}" {{ 'selected' if k == kunci_manual }}>{{ nama }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="bidang-isian" style="flex:2; min-width:260px">
+      <label for="tambahan">Nomor berkas/tahun atau nomor hak (satu per baris)</label>
+      <textarea id="tambahan" name="tambahan" rows="2" placeholder="1231/2025&#10;30.05.16.02.1.00308">{{ tambahan }}</textarea>
+    </div>
+    <div class="bidang-isian" style="align-self:end"><button type="submit" class="tombol kedua">Cari berkas</button></div>
+  </form>
+</div>
+
+<form method="post" action="/residu/tindak-lanjut/unggah/simpan">
+  <input type="hidden" name="unggah_id" value="{{ u.id }}">
+  <div class="kartu">
+    <h2>Catat ke progres</h2>
+    <div class="tlt-isian">
+      <div class="bidang-isian" style="grid-column:span 2">
+        <label for="f-jenis">Jenis surat</label>
+        <select id="f-jenis" name="jenis" required>
+          <option value="">— pilih —</option>
+          {% for k, lab in jenis_pilihan %}<option value="{{ k }}" {{ 'selected' if k == jenis }}>{{ lab }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="bidang-isian" data-un="surat">
+        <label for="f-nomor">Nomor surat</label>
+        <input type="text" id="f-nomor" name="nomor" value="{{ info.nomor }}">
+      </div>
+      <div class="bidang-isian">
+        <label for="f-tgl" data-un-label>Tanggal surat</label>
+        <input type="date" id="f-tgl" name="tanggal" value="{{ info.tanggal }}">
+      </div>
+      <div class="bidang-isian" data-un="surat">
+        <label for="f-terima">Tanggal diterima desa/peserta</label>
+        <input type="date" id="f-terima" name="tanggal_diterima" value="{{ info.tanggal }}">
+        <small class="redup">mulai hitung batas waktu</small>
+      </div>
+      <div class="bidang-isian" data-un="serah">
+        <label for="f-jam">Jam penyerahan</label>
+        <input type="time" id="f-jam" name="jam">
+      </div>
+      <div class="bidang-isian" data-un="serah">
+        <label for="f-tempat">Tempat</label>
+        <input type="text" id="f-tempat" name="tempat">
+      </div>
+      <div class="bidang-isian" data-un="serah">
+        <label for="f-ptg">Petugas penyerahan</label>
+        {% if admin %}
+        <select id="f-ptg" name="petugas"><option value="">— pilih —</option>
+          {% for n in petugas %}<option value="{{ n }}">{{ n }}</option>{% endfor %}</select>
+        {% else %}
+        <input type="text" id="f-ptg" value="{{ pengguna.nama }}" disabled>
+        {% endif %}
+      </div>
+    </div>
+    <p class="kecil redup" data-un="serah" style="margin-bottom:0">Berkas yang dicentang dicatat <strong>sudah diserahkan</strong> pada tanggal di atas,
+      juga di Daftar residu. Tanggal yang sudah lewat boleh dipilih.</p>
+  </div>
+
+  {% for g in grup %}
+  <div class="kartu rapat">
+    <h2 style="padding:14px 16px 0">Desa {{ g.desa }} <span class="redup" style="font-weight:400">— Kec. {{ g.kec }}</span></h2>
+    <div class="gulir">
+      <table class="tlt-tabel">
+        <thead><tr><th></th><th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang hak</th><th>Tipologi</th><th>Progres</th><th>Cocok lewat</th></tr></thead>
+        <tbody>
+        {% for x in g.berkas %}
+          <tr class="{{ 'tlt-selesai' if x.r.sudah_diserahkan }}">
+            <td><input type="checkbox" name="rid" value="{{ x.r.id }}" {{ 'checked' if x.dipilih }}></td>
+            <td class="mono nowrap">{{ x.r.nomor_berkas or '—' }}</td>
+            <td>{{ x.r.tahun or '—' }}</td>
+            <td class="mono kecil nowrap">{{ x.r.nomor_hak or x.r.nomor_hak_asli or '—' }}</td>
+            <td>{{ x.r.nama_pemegang or x.r.pemilik_akhir or '—' }}</td>
+            <td class="nowrap">{{ x.r.kode | join(', ') }}</td>
+            <td>{% if x.r.sudah_diserahkan %}<span class="tanda hijau">Sudah diserahkan</span>
+                {% elif x.st %}<span class="tanda {{ x.st.warna }}">{{ x.st.label }}</span>{% endif %}</td>
+            <td class="kecil">{{ x.alasan | join(', ') if x.alasan else '— (pilih manual)' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% else %}
+  <div class="kartu"><p class="kosong">Belum ada berkas yang cocok. Gunakan <em>Cari berkas lain</em> di atas.</p></div>
+  {% endfor %}
+
+  {% if grup %}
+  <div class="deret-tombol"><button type="submit" class="tombol">Catat ke progres</button>
+    <a class="tombol kedua" href="/residu/tindak-lanjut/unggah">Unggah berkas lain</a></div>
+  {% endif %}
+</form>
+<script>
+(function () {
+  var j = document.getElementById('f-jenis');
+  function atur() {
+    var serah = j.value === 'penyerahan';
+    document.querySelectorAll('[data-un="serah"]').forEach(function (e) { e.style.display = serah ? '' : 'none'; });
+    document.querySelectorAll('[data-un="surat"]').forEach(function (e) { e.style.display = serah ? 'none' : ''; });
+    document.querySelector('[data-un-label]').textContent = serah ? 'Tanggal penyerahan' : 'Tanggal surat';
+  }
+  j.addEventListener('change', atur); atur();
+})();
+</script>
+{% endif %}
+{% endblock %}
