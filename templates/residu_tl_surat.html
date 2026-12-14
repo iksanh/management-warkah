@@ -1,0 +1,153 @@
+{% extends "dasar.html" %}
+{% block judul %}Surat #{{ s.id }} — Tindak Lanjut Tipologi{% endblock %}
+{% block isi %}
+
+<p class="kecil" style="margin:0 0 6px">
+  <a href="/residu/tindak-lanjut/desa?t={{ s.tipologi }}&d={{ kunci_url }}">← {{ s.tipologi }} Desa {{ s.desa }}</a>
+  · <a href="/residu/tindak-lanjut/progres">Progres &amp; jadwal</a>
+</p>
+<h1>{{ dok.judul }} <span class="redup" style="font-weight:400">#{{ s.id }}</span></h1>
+<p class="jelas">{{ s.tipologi }} · Desa {{ s.desa }}, Kec. {{ s.kecamatan }} · {{ berkas | length }} berkas ·
+  {{ dok.lampiran }} · dibuat {{ s.dibuat_oleh }} ({{ s.dibuat_pada }})</p>
+
+{% if baru %}
+  <div class="pesan sukses">Surat tercatat di progres. Berkas Word sedang diunduh —
+    bila tidak muncul, klik <a href="/residu/tindak-lanjut/surat/{{ s.id }}.docx">Unduh Word</a>.
+    {% if dok.batas and not s.tanggal_kirim %}Isi <strong>tanggal diterima</strong> di bawah begitu surat sampai,
+    supaya hitungan {{ dok.batas }} hari berjalan.{% endif %}</div>
+  <script>setTimeout(function () { window.location.href = '/residu/tindak-lanjut/surat/{{ s.id }}.docx'; }, 300);</script>
+{% endif %}
+{% if tersimpan %}<div class="pesan sukses">Perubahan tersimpan.</div>{% endif %}
+{% if s.status == 'batal' %}<div class="pesan awas">Surat ini dibatalkan, tidak dihitung di progres.</div>{% endif %}
+
+<div class="deret-tombol" style="margin-bottom:14px">
+  <a class="tombol" href="/residu/tindak-lanjut/surat/{{ s.id }}.docx">Unduh Word</a>
+  <a class="tombol kedua" href="/residu/tindak-lanjut/surat/{{ s.id }}/pratinjau" target="_blank" rel="noopener">Pratinjau</a>
+</div>
+
+{% if dok.batas %}
+<div class="kartu">
+  <h2>Linimasa</h2>
+  <ol class="tlt-linimasa">
+    <li class="selesai"><span class="tlt-titik"></span><strong>Surat dibuat</strong><br><span class="kecil">{{ s.tanggal_surat | tanggal }}</span></li>
+    <li class="{{ 'selesai' if s.tanggal_kirim else 'kini' }}"><span class="tlt-titik"></span><strong>Diterima desa/peserta</strong><br>
+      <span class="kecil">{{ (s.tanggal_kirim | tanggal) if s.tanggal_kirim else 'belum diisi' }}</span></li>
+    {% if s.jadwal_serah %}
+    <li class="{{ 'selesai' if s.jadwal_serah <= hari_ini() else '' }}"><span class="tlt-titik"></span><strong>Jadwal penyerahan</strong><br>
+      <span class="kecil">{{ s.jadwal_serah | tanggal }}{{ (' · ' ~ s.jadwal_tempat) if s.jadwal_tempat }}</span></li>
+    {% endif %}
+    <li class="{{ 'selesai' if jatuh and sisa < 0 else ('kini' if jatuh else '') }}"><span class="tlt-titik"></span>
+      <strong>Batas {{ s.batas_hari or dok.batas }} hari</strong><br>
+      <span class="kecil">{% if jatuh %}{{ jatuh.isoformat() | tanggal }} ·
+        {% if sisa >= 0 %}sisa {{ sisa }} hari{% else %}lewat {{ -sisa }} hari{% endif %}{% else %}menunggu tanggal diterima{% endif %}</span></li>
+    <li class="{{ 'awas' if jatuh and sisa < 0 }}"><span class="tlt-titik"></span><strong>Belum diambil/dilengkapi → rekomendasi pembatalan</strong><br>
+      <span class="kecil">BA Pembatalan (Lamp. IV) &amp; BA Pindah Kluster (Lamp. V)</span></li>
+  </ol>
+  {% if persen_waktu is not none %}
+    <div class="tlt-bar {{ 'merah' if sisa < 0 else ('oranye' if sisa <= 7 else '') }}"><span style="width:{{ persen_waktu }}%"></span></div>
+  {% endif %}
+</div>
+{% endif %}
+
+<form method="post">
+<div class="kartu">
+  <h2>Data surat</h2>
+  <div class="tlt-isian">
+    <div class="bidang-isian">
+      <label for="nomor_surat">Nomor {{ 'berita acara' if s.jenis.startswith('ba_') else 'surat' }}</label>
+      <input type="text" id="nomor_surat" name="nomor_surat" value="{{ s.nomor_surat or '' }}">
+    </div>
+    <div class="bidang-isian">
+      <label for="tanggal_surat">Tanggal surat</label>
+      <input type="date" id="tanggal_surat" name="tanggal_surat" value="{{ s.tanggal_surat or '' }}">
+    </div>
+    <div class="bidang-isian">
+      <label for="penandatangan">Penandatangan</label>
+      <select id="penandatangan" name="penandatangan">
+        {% for k, p in pejabat.items() %}<option value="{{ k }}" {{ 'selected' if s.penandatangan == k }}>{{ p.label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="bidang-isian">
+      <label for="tanggal_kirim">Tanggal diterima desa/peserta</label>
+      <input type="date" id="tanggal_kirim" name="tanggal_kirim" value="{{ s.tanggal_kirim or '' }}">
+    </div>
+    <div class="bidang-isian">
+      <label for="batas_hari">Batas (hari kalender)</label>
+      <input type="number" id="batas_hari" name="batas_hari" min="0" max="365" value="{{ s.batas_hari or '' }}">
+    </div>
+    <div class="bidang-isian">
+      <label for="jadwal_serah">Jadwal penyerahan</label>
+      <input type="date" id="jadwal_serah" name="jadwal_serah" value="{{ s.jadwal_serah or '' }}">
+    </div>
+    <div class="bidang-isian">
+      <label for="jadwal_tempat">Tempat penyerahan</label>
+      <input type="text" id="jadwal_tempat" name="jadwal_tempat" value="{{ s.jadwal_tempat or '' }}">
+    </div>
+    <div class="bidang-isian">
+      <label for="status">Status surat</label>
+      <select id="status" name="status">
+        <option value="aktif" {{ 'selected' if s.status == 'aktif' }}>Aktif (dipantau)</option>
+        <option value="selesai" {{ 'selected' if s.status == 'selesai' }}>Selesai</option>
+        <option value="batal" {{ 'selected' if s.status == 'batal' }}>Batal (tidak dihitung)</option>
+      </select>
+    </div>
+    <div class="bidang-isian" style="grid-column:1/-1">
+      <label for="catatan">Catatan</label>
+      <textarea id="catatan" name="catatan" rows="2" class="lebar-penuh">{{ s.catatan or '' }}</textarea>
+    </div>
+  </div>
+</div>
+
+<div class="kartu rapat">
+  <div class="tlt-kepala">
+    <h2>Hasil per berkas</h2>
+    <span class="tlt-chips">
+      {% for h, lab in hasil_tl %}{% if hitung[h] %}<span class="tanda {{ {'': 'abu', 'diambil': 'hijau', 'dilengkapi': 'biru', 'menolak': 'merah', 'tidak_hadir': 'oranye'}[h] }}">{{ lab }}: {{ hitung[h] }}</span>{% endif %}{% endfor %}
+    </span>
+  </div>
+  <div class="gulir">
+    <table>
+      <thead><tr><th>No</th><th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang</th>
+        <th>Kekurangan (saat surat dibuat)</th><th>Hasil</th><th>Tanggal</th><th>Keterangan</th><th>Status kini</th></tr></thead>
+      <tbody>
+      {% for x in berkas %}
+        {% set r = x.r %}{% set b = x.b %}
+        <tr>
+          <td>{{ loop.index }}</td>
+          {% if r %}
+            <td class="mono nowrap">{{ r.nomor_berkas or '—' }}</td>
+            <td>{{ r.tahun or '—' }}</td>
+            <td class="mono kecil nowrap">{{ r.nomor_hak or r.nomor_hak_asli or '—' }}</td>
+            <td>{{ r.nama_pemegang or r.pemilik_akhir or '—' }}</td>
+          {% else %}
+            <td colspan="4" class="redup">baris residu #{{ b.residu_id }} sudah tidak ada</td>
+          {% endif %}
+          <td class="kecil">{% if b.kekurangan %}<ul class="tlt-ul">{% for k in b.kekurangan.split('\n') %}<li>{{ k }}</li>{% endfor %}</ul>{% else %}<span class="redup">—</span>{% endif %}</td>
+          <td>
+            <select name="hasil_{{ b.residu_id }}">
+              {% for h, lab in hasil_tl %}<option value="{{ h }}" {{ 'selected' if (b.hasil or '') == h }}>{{ lab }}</option>{% endfor %}
+            </select>
+          </td>
+          <td><input type="date" name="htgl_{{ b.residu_id }}" value="{{ b.hasil_tanggal or '' }}"></td>
+          <td><input type="text" name="hcat_{{ b.residu_id }}" value="{{ b.hasil_catatan or '' }}" placeholder="mis. diambil ahli waris"></td>
+          <td>{% if x.st %}<span class="tanda {{ x.st.warna }}">{{ x.st.label }}</span>
+            {% if x.st.ket %}<div class="kecil redup">{{ x.st.ket }}</div>{% endif %}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div style="padding:12px 16px">
+    <div class="deret-tombol">
+      <button type="submit" class="hijau">Simpan</button>
+    </div>
+    <p class="kecil redup" style="margin:8px 0 0">
+      <strong>Sudah diambil</strong> di sini menandai berkas selesai di menu ini saja; penyerahan sertipikat
+      tetap dicatat di <a href="/residu">Daftar residu</a> (tanggal serah &amp; penerima) seperti biasa.
+      <strong>Menolak</strong> langsung memasukkan berkas ke Rekomendasi pembatalan.
+    </p>
+  </div>
+</div>
+</form>
+
+{% endblock %}

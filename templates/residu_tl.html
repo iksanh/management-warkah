@@ -1,0 +1,185 @@
+{% extends "dasar.html" %}
+{% block judul %}Tindak Lanjut Tipologi — Aplikasi Warkah{% endblock %}
+{% block isi %}
+
+<h1>Tindak Lanjut Tipologi</h1>
+<p class="jelas">Berkas residu K1 PTSL per tipologi dan per desa, lengkap dengan surat/berita acara
+  tindak lanjutnya sesuai Petunjuk Penyelesaian K1 PTSL (Surat Sekjen ATR/BPN
+  HR.01/2123-100/XI/2022) dalam format Kantah Bone Bolango.</p>
+
+<div class="tab">
+  <a href="/residu/tindak-lanjut" class="aktif">Per tipologi &amp; desa</a>
+  <a href="/residu/tindak-lanjut/progres">Progres &amp; jadwal</a>
+</div>
+
+<div class="kartu">
+  <form class="saring" method="get" action="/residu/tindak-lanjut">
+    {% if t %}<input type="hidden" name="t" value="{{ t }}">{% endif %}
+    <div class="bidang-isian">
+      <label for="kec">Kecamatan</label>
+      <select id="kec" name="kec">
+        <option value="">Semua{{ ' dalam wilayah kerja' if hanya_residu and pengguna.peran in wilayah_tim }}</option>
+        {% for k, nama in pilihan_kec %}
+          <option value="{{ k }}" {{ 'selected' if kec == k }}>{{ nama }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="bidang-isian">
+      <label for="tahun">Tahun PTSL</label>
+      <select id="tahun" name="tahun">
+        <option value="">Semua tahun</option>
+        {% for th in pilihan_tahun %}
+          <option value="{{ th }}" {{ 'selected' if tahun == th }}>{{ th }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="saring-aksi">
+      <button type="submit">Terapkan</button>
+      <a href="/residu/tindak-lanjut{{ ('?t=' ~ t) if t }}" class="tombol kedua">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="kisi k6">
+  <div class="angka-kotak oranye">
+    <div class="nilai">{{ aktif | angka }}</div>
+    <div class="label">Berkas perlu ditindaklanjuti</div>
+  </div>
+  <div class="angka-kotak">
+    <div class="nilai">{{ total.belum | angka }}</div>
+    <div class="label">Belum ada surat</div>
+  </div>
+  <div class="angka-kotak oranye">
+    <div class="nilai">{{ (total.tunggu + total.draf + total.lanjut) | angka }}</div>
+    <div class="label">Surat berjalan / belum dikirim</div>
+  </div>
+  <div class="angka-kotak merah">
+    <div class="nilai">{{ total.rekom | angka }}</div>
+    <div class="label">Rekomendasi pembatalan</div>
+  </div>
+  <div class="angka-kotak ungu">
+    <div class="nilai">{{ (total.batal + total.kluster) | angka }}</div>
+    <div class="label">BA pembatalan/pindah kluster</div>
+  </div>
+  <div class="angka-kotak hijau">
+    <div class="nilai">{{ total.selesai | angka }}</div>
+    <div class="label">Diserahkan lewat tindak lanjut</div>
+  </div>
+</div>
+
+<details class="bantuan">
+  <summary>Cara pakai menu ini</summary>
+  <div class="bantuan-isi">
+    <ol>
+      <li>Pilih tipologi di tabel bawah, lalu pilih desanya. Satu surat selalu untuk <strong>satu desa</strong>;
+        berkas dari beberapa tahun PTSL boleh (dan disarankan) digabung dalam satu surat.</li>
+      <li>Di halaman desa, centang berkasnya, pilih jenis dokumen, isi tanggal/penandatangan, lalu
+        <em>Pratinjau</em> atau <em>Unduh Word</em>. Kekurangan berkas diambil otomatis dari
+        Catatan Kekurangan dan Keterangan tambahan masing-masing berkas.</li>
+      <li><em>Unduh &amp; catat ke progres</em> menyimpan surat itu. Isi tanggal diterima desa/peserta di
+        halaman suratnya supaya hitungan 30 hari (pengumuman) / 14 hari (pemberitahuan peserta) berjalan.</li>
+      <li>Lewat batas tanpa diambil/dilengkapi, atau peserta menolak, berkas masuk
+        <a href="/residu/tindak-lanjut/progres">Rekomendasi pembatalan</a>, lengkap dengan tombol menyusun BA-nya.</li>
+    </ol>
+  </div>
+</details>
+
+<div class="kartu rapat">
+  <h2 style="padding:14px 16px 0">Per tipologi</h2>
+  <div class="gulir">
+    <table>
+      <thead>
+        <tr>
+          <th>Tipologi</th><th>Permasalahan</th>
+          <th class="angka">Berkas</th><th class="angka">Desa</th>
+          <th class="angka" title="Belum ada surat">Belum surat</th>
+          <th class="angka" title="Surat dibuat/dikirim, masih dalam batas waktu">Berjalan</th>
+          <th class="angka" title="Sudah dilengkapi, siap diserahkan">Siap serah</th>
+          <th class="angka">Rek. batal</th>
+          <th class="angka">BA batal/kluster</th>
+          <th class="angka">Diserahkan</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for kode in urutan %}
+        {% set g = per_tipo[kode] %}
+        {% set i = info(kode) %}
+        <tr class="{{ 'tlt-terpilih' if kode == t }}">
+          <td class="nowrap"><strong>{{ kode }}</strong></td>
+          <td class="kecil">{{ i.nama }}</td>
+          <td class="angka"><strong>{{ g.n | angka }}</strong></td>
+          <td class="angka">{{ g.desa | length }}</td>
+          <td class="angka">{{ g.belum | angka if g.belum else '—' }}</td>
+          <td class="angka">{{ (g.draf + g.tunggu + g.lanjut + g.proses) | angka if (g.draf + g.tunggu + g.lanjut + g.proses) else '—' }}</td>
+          <td class="angka">{{ g.siap | angka if g.siap else '—' }}</td>
+          <td class="angka">{% if g.rekom %}<span class="tanda merah">{{ g.rekom | angka }}</span>{% else %}—{% endif %}</td>
+          <td class="angka">{{ (g.batal + g.kluster) | angka if (g.batal + g.kluster) else '—' }}</td>
+          <td class="angka">{{ g.selesai | angka if g.selesai else '—' }}</td>
+          <td class="nowrap">
+            <a class="tombol kecil {{ '' if kode == t else 'kedua' }}"
+               href="/residu/tindak-lanjut?t={{ kode }}{{ ('&kec=' ~ kec) if kec }}{{ ('&tahun=' ~ tahun) if tahun }}#per-desa">Per desa</a>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="11" class="kosong">Belum ada berkas residu bertipologi dalam wilayah kerja ini.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if t %}
+{% set i = info(t) %}
+<div class="kartu" id="per-desa">
+  <h2>{{ t }} — per desa</h2>
+  <p class="kecil" style="margin-top:0">{{ i.nama }}</p>
+  <div class="tlt-langkah">
+    <strong>Rekomendasi penyelesaian (Lampiran I):</strong>
+    <ol>{% for x in i.rekomendasi %}<li>{{ x }}</li>{% endfor %}</ol>
+    <div class="kecil">Dokumen yang tersedia:
+      {% for j in i.dokumen %}<span class="tanda biru">{{ dokumen[j].judul }} <small>({{ dokumen[j].lampiran }})</small></span> {% endfor %}
+    </div>
+  </div>
+  <div class="gulir">
+    <table>
+      <thead>
+        <tr>
+          <th>Kecamatan</th><th>Desa</th><th class="angka">Berkas</th><th>Tahun PTSL</th>
+          <th class="angka" title="Berkas yang punya catatan kekurangan">Ada kekurangan</th>
+          <th>Progres</th><th>Surat terakhir</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for d in desa_list %}
+        <tr>
+          <td>{{ d.kec }}</td>
+          <td><strong>{{ d.desa }}</strong></td>
+          <td class="angka"><strong>{{ d.n | angka }}</strong></td>
+          <td class="kecil">{{ d.tahun | join(', ') }}</td>
+          <td class="angka">{{ d.kurang | angka if d.kurang else '—' }}</td>
+          <td class="tlt-chips">
+            {% for k, v in status_tl.items() %}
+              {% if d[k] %}<span class="tanda {{ v[1] }}" title="{{ v[0] }}">{{ v[0] }}: {{ d[k] }}</span>{% endif %}
+            {% endfor %}
+          </td>
+          <td class="kecil">
+            {% if d.surat_akhir %}
+              <a href="/residu/tindak-lanjut/surat/{{ d.surat_akhir.id }}">{{ dokumen[d.surat_akhir.jenis].judul if d.surat_akhir.jenis in dokumen else d.surat_akhir.jenis }}</a>
+              <br><span class="redup">{{ d.surat_akhir.tanggal_surat | tanggal }}</span>
+            {% else %}<span class="redup">—</span>{% endif %}
+          </td>
+          <td class="nowrap">
+            <a class="tombol kecil" href="/residu/tindak-lanjut/desa?t={{ t }}&d={{ d.kunci | urlencode }}">Buat surat</a>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="8" class="kosong">Tidak ada berkas {{ t }} dengan saringan ini.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

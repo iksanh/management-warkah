@@ -1,0 +1,186 @@
+{% extends "dasar.html" %}
+{% block judul %}Progres Tindak Lanjut Tipologi — Aplikasi Warkah{% endblock %}
+{% block isi %}
+
+<h1>Progres Tindak Lanjut Tipologi</h1>
+<p class="jelas">Jadwal penyerahan, surat yang sedang berjalan beserta batas waktunya, berkas yang siap
+  diserahkan, dan berkas yang direkomendasikan untuk dibatalkan. Hari ini {{ hari_tgl(hari.isoformat()) }}.</p>
+
+<div class="tab">
+  <a href="/residu/tindak-lanjut">Per tipologi &amp; desa</a>
+  <a href="/residu/tindak-lanjut/progres" class="aktif">Progres &amp; jadwal</a>
+</div>
+
+<div class="kartu">
+  <form class="saring" method="get">
+    <div class="bidang-isian">
+      <label for="kec">Kecamatan</label>
+      <select id="kec" name="kec" onchange="this.form.submit()">
+        <option value="">Semua</option>
+        {% for k, nama in pilihan_kec %}<option value="{{ k }}" {{ 'selected' if kec == k }}>{{ nama }}</option>{% endfor %}
+      </select>
+    </div>
+  </form>
+</div>
+
+<div class="kisi k6">
+  <div class="angka-kotak">
+    <div class="nilai">{{ draf | length }}</div><div class="label">Surat belum dikirim</div>
+  </div>
+  <div class="angka-kotak oranye">
+    <div class="nilai">{{ hitung.tunggu | angka }}</div><div class="label">Berkas menunggu (dalam batas)</div>
+  </div>
+  <div class="angka-kotak">
+    <div class="nilai">{{ jadwal_datang | length }}</div><div class="label">Jadwal penyerahan mendatang</div>
+  </div>
+  <div class="angka-kotak">
+    <div class="nilai">{{ hitung.siap | angka }}</div><div class="label">Dilengkapi, siap diserahkan</div>
+  </div>
+  <div class="angka-kotak merah">
+    <div class="nilai">{{ hitung.rekom | angka }}</div><div class="label">Rekomendasi pembatalan</div>
+  </div>
+  <div class="angka-kotak hijau">
+    <div class="nilai">{{ hitung.selesai | angka }}</div><div class="label">Sudah diserahkan</div>
+  </div>
+</div>
+
+<div class="kartu rapat">
+  <h2 style="padding:14px 16px 0">Jadwal penyerahan</h2>
+  <div class="gulir">
+    <table>
+      <thead><tr><th>Tanggal</th><th>Desa</th><th>Tipologi</th><th>Tempat</th><th>Surat</th><th class="angka">Berkas</th><th class="angka">Sudah diambil</th></tr></thead>
+      <tbody>
+      {% for s in jadwal_datang %}
+        <tr>
+          <td class="nowrap"><strong>{{ hari_tgl(s.jadwal_serah) }}</strong>
+            {% set dl = (s.jadwal_serah | string) %}{% if dl == hari.isoformat() %} <span class="tanda oranye">hari ini</span>{% endif %}</td>
+          <td>{{ s.desa }} <span class="redup kecil">({{ s.kecamatan }})</span></td>
+          <td>{{ s.tipologi }}</td>
+          <td>{{ s.jadwal_tempat or '—' }}</td>
+          <td><a href="/residu/tindak-lanjut/surat/{{ s.id }}">#{{ s.id }} {{ s.judul }}</a></td>
+          <td class="angka">{{ s.n }}</td>
+          <td class="angka">{{ s.n_ambil }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7" class="kosong">Belum ada jadwal penyerahan mendatang. Isi jadwal saat menyusun surat atau di halaman surat.</td></tr>
+      {% endfor %}
+      {% if jadwal_lewat %}
+        <tr><td colspan="7" class="kecil redup" style="background:var(--kertas)">Jadwal yang sudah lewat (10 terakhir)</td></tr>
+        {% for s in jadwal_lewat | reverse %}
+        <tr class="redup">
+          <td class="nowrap">{{ s.jadwal_serah | tanggal }}</td>
+          <td>{{ s.desa }}</td><td>{{ s.tipologi }}</td><td>{{ s.jadwal_tempat or '—' }}</td>
+          <td><a href="/residu/tindak-lanjut/surat/{{ s.id }}">#{{ s.id }} {{ s.judul }}</a></td>
+          <td class="angka">{{ s.n }}</td><td class="angka">{{ s.n_ambil }}</td>
+        </tr>
+        {% endfor %}
+      {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="kartu rapat">
+  <h2 style="padding:14px 16px 0">Surat berjalan (pengumuman &amp; pemberitahuan)</h2>
+  <div class="gulir">
+    <table>
+      <thead><tr><th>Surat</th><th>Desa</th><th>Tipologi</th><th>Diterima</th><th>Batas</th><th style="min-width:180px">Waktu</th>
+        <th class="angka">Berkas</th><th class="angka" title="diambil / dilengkapi / menolak">Hasil</th></tr></thead>
+      <tbody>
+      {% for s in berjalan %}
+        <tr>
+          <td><a href="/residu/tindak-lanjut/surat/{{ s.id }}">#{{ s.id }} {{ s.judul }}</a></td>
+          <td>{{ s.desa }} <span class="redup kecil">({{ s.kecamatan }})</span></td>
+          <td>{{ s.tipologi }}</td>
+          <td class="nowrap">{{ s.tanggal_kirim | tanggal }}</td>
+          <td class="nowrap">{{ s.jatuh.isoformat() | tanggal }}</td>
+          <td>
+            <div class="tlt-bar {{ 'merah' if s.sisa < 0 else ('oranye' if s.sisa <= 7 else '') }}"><span style="width:{{ s.persen }}%"></span></div>
+            <span class="kecil {{ 'tlt-merah' if s.sisa < 0 }}">{% if s.sisa >= 0 %}sisa {{ s.sisa }} hari{% else %}lewat {{ -s.sisa }} hari{% endif %}</span>
+          </td>
+          <td class="angka">{{ s.n }}</td>
+          <td class="angka nowrap">{{ s.n_ambil }} / {{ s.n_lengkap }} / {{ s.n_tolak }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="8" class="kosong">Belum ada surat yang hitungan waktunya berjalan (tanggal diterima belum diisi).</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if draf %}
+<div class="kartu rapat">
+  <h2 style="padding:14px 16px 0">Surat dibuat, tanggal diterima belum diisi</h2>
+  <div class="gulir">
+    <table>
+      <thead><tr><th>Surat</th><th>Desa</th><th>Tipologi</th><th>Tanggal surat</th><th class="angka">Berkas</th><th>Dibuat</th></tr></thead>
+      <tbody>
+      {% for s in draf %}
+        <tr>
+          <td><a href="/residu/tindak-lanjut/surat/{{ s.id }}">#{{ s.id }} {{ s.judul }}</a></td>
+          <td>{{ s.desa }} <span class="redup kecil">({{ s.kecamatan }})</span></td>
+          <td>{{ s.tipologi }}</td>
+          <td class="nowrap">{{ s.tanggal_surat | tanggal }}</td>
+          <td class="angka">{{ s.n }}</td>
+          <td class="kecil redup">{{ s.dibuat_oleh }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<div class="kartu">
+  <h2>Rekomendasi pembatalan</h2>
+  <p class="kecil redup" style="margin-top:0">Berkas yang lewat batas waktu tanpa diambil/dilengkapi, atau pesertanya menolak.
+    Sesuai Lampiran I: Berita Acara Pembatalan (Lamp. IV), lalu Berita Acara Pindah Kluster (Lamp. V).</p>
+  {% for g in rekom %}
+    <details class="tlt-grup" {{ 'open' if loop.length <= 3 }}>
+      <summary><strong>{{ g.desa }}</strong> <span class="redup">({{ g.kec }})</span> · {{ g.kode }} ·
+        <span class="tanda merah">{{ g.berkas | length }} berkas</span></summary>
+      {% set ids = g.berkas | map(attribute='r') | map(attribute='id') | join(',') %}
+      <div class="deret-tombol" style="margin:8px 0">
+        <a class="tombol kecil merah" href="/residu/tindak-lanjut/desa?t={{ g.kode }}&d={{ g.kunci | urlencode }}&jenis=ba_pembatalan&pilih={{ ids }}">Susun BA Pembatalan</a>
+        <a class="tombol kecil kedua" href="/residu/tindak-lanjut/desa?t={{ g.kode }}&d={{ g.kunci | urlencode }}&jenis=ba_pindah_kluster&pilih={{ ids }}">Susun BA Pindah Kluster</a>
+      </div>
+      <table>
+        <thead><tr><th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang</th><th>Alasan</th></tr></thead>
+        <tbody>
+        {% for x in g.berkas %}
+          <tr><td class="mono">{{ x.r.nomor_berkas or '—' }}</td><td>{{ x.r.tahun or '—' }}</td>
+            <td class="mono kecil">{{ x.r.nomor_hak or x.r.nomor_hak_asli or '—' }}</td>
+            <td>{{ x.r.nama_pemegang or x.r.pemilik_akhir or '—' }}</td><td class="kecil">{{ x.st.ket }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  {% else %}
+    <p class="kosong">Belum ada berkas yang direkomendasikan untuk dibatalkan.</p>
+  {% endfor %}
+</div>
+
+<div class="kartu">
+  <h2>Sudah dilengkapi — siap diserahkan</h2>
+  {% for g in siap %}
+    <details class="tlt-grup">
+      <summary><strong>{{ g.desa }}</strong> <span class="redup">({{ g.kec }})</span> · {{ g.kode }} ·
+        <span class="tanda biru">{{ g.berkas | length }} berkas</span></summary>
+      <table>
+        <thead><tr><th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang</th></tr></thead>
+        <tbody>
+        {% for x in g.berkas %}
+          <tr><td class="mono">{{ x.r.nomor_berkas or '—' }}</td><td>{{ x.r.tahun or '—' }}</td>
+            <td class="mono kecil">{{ x.r.nomor_hak or x.r.nomor_hak_asli or '—' }}</td>
+            <td>{{ x.r.nama_pemegang or x.r.pemilik_akhir or '—' }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  {% else %}
+    <p class="kosong">Belum ada berkas yang ditandai sudah dilengkapi.</p>
+  {% endfor %}
+</div>
+
+{% endblock %}

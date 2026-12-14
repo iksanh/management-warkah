@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pratinjau — {{ judul_dok }}</title>
+<style>
+body{margin:0;background:#e8ebe8;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.sr-alat{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:10px;align-items:center;
+ padding:10px 16px;background:#16343f;color:#fff}
+.sr-alat .judul{flex:1;min-width:220px;font-size:14px;line-height:1.3}
+.sr-alat .judul small{display:block;opacity:.75}
+.sr-alat a,.sr-alat button{font:inherit;font-size:14px;padding:7px 14px;border-radius:6px;border:1px solid #b7cbcd;
+ background:transparent;color:#fff;text-decoration:none;cursor:pointer}
+.sr-alat .utama{background:#2d7a4b;border-color:#2d7a4b}
+.sr-alat form{display:contents}
+.sr-catatan{max-width:21cm;margin:12px auto 0;font-size:13px;color:#5d6c6f}
+{{ css | safe }}
+</style>
+</head>
+<body>
+<div class="sr-alat">
+  <div class="judul"><strong>{{ judul_dok }}</strong>
+    <small>{{ kode }} · Desa {{ desa }}, Kec. {{ kec }} · {{ jumlah }} berkas · pratinjau (tata letak Word bisa sedikit berbeda)</small></div>
+  <a href="{{ kembali }}">← Kembali</a>
+  <button type="button" onclick="window.print()">Cetak</button>
+  {% if form_items %}
+    <form method="post" action="/residu/tindak-lanjut/dokumen">
+      {% for k, v in form_items %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <button type="submit" name="aksi" value="unduh">Unduh Word</button>
+      <button type="submit" name="aksi" value="catat" class="utama">Unduh &amp; catat ke progres</button>
+    </form>
+  {% elif unduh %}
+    <a href="{{ unduh }}" class="utama">Unduh Word</a>
+  {% endif %}
+</div>
+<div class="sr-wadah">
+  {% for h in halaman %}{{ h | safe }}{% endfor %}
+</div>
+</body>
+</html>

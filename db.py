@@ -345,6 +345,48 @@ CREATE TABLE IF NOT EXISTS opname_kecuali (
     dibuat_oleh   TEXT,
     dibuat_pada   TEXT
 );
+
+-- Tindak Lanjut Tipologi residu K1 PTSL (menu Tindak Lanjut Tipologi): satu
+-- baris tl_surat = satu dokumen tindak lanjut (pengumuman, pemberitahuan,
+-- berita acara, ...) untuk berkas satu desa dalam satu tipologi. Baris
+-- residu-nya dicatat di tl_berkas beserta salinan kekurangan saat surat
+-- dibuat dan hasil tindak lanjut per berkas. residu_id sengaja tanpa
+-- REFERENCES supaya penghapusan residu ganda tetap jalan seperti biasa.
+CREATE TABLE IF NOT EXISTS tl_surat (
+    id             INTEGER PRIMARY KEY,
+    jenis          TEXT NOT NULL,
+    tipologi       TEXT,
+    kunci_desa     TEXT NOT NULL,
+    kecamatan      TEXT,
+    desa           TEXT,
+    nomor_surat    TEXT,
+    tanggal_surat  TEXT,
+    penandatangan  TEXT,
+    tanggal_kirim  TEXT,
+    batas_hari     INTEGER,
+    jadwal_serah   TEXT,
+    jadwal_tempat  TEXT,
+    isian          TEXT,
+    status         TEXT NOT NULL DEFAULT 'aktif',
+    catatan        TEXT,
+    dibuat_oleh    TEXT,
+    dibuat_pada    TEXT,
+    diubah_oleh    TEXT,
+    diubah_pada    TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_tl_surat_desa ON tl_surat (kunci_desa, tipologi);
+
+CREATE TABLE IF NOT EXISTS tl_berkas (
+    surat_id       INTEGER NOT NULL REFERENCES tl_surat (id) ON DELETE CASCADE,
+    residu_id      INTEGER NOT NULL,
+    kekurangan     TEXT,
+    hasil          TEXT,
+    hasil_tanggal  TEXT,
+    hasil_oleh     TEXT,
+    hasil_catatan  TEXT,
+    PRIMARY KEY (surat_id, residu_id)
+);
+CREATE INDEX IF NOT EXISTS ix_tl_berkas_residu ON tl_berkas (residu_id);
 """
 
 # daftar nilai baku untuk dropdown di aplikasi
@@ -404,6 +446,8 @@ TAMBAHAN_KOLOM = {
         ("dibuat_pada", "TEXT"),
         ("sandi_diubah_pada", "TEXT"),
         ("terakhir_masuk", "TEXT"),
+        # menu Tindak Lanjut Tipologi; hanya bisa diatur akun auth.PENGATUR_TL
+        ("akses_tindak_lanjut", "INTEGER NOT NULL DEFAULT 0"),
     ],
 }
 
