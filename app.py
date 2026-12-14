@@ -5172,7 +5172,9 @@ FROM residu r
 LEFT JOIN wilayah w ON w.id = r.wilayah_id
 LEFT JOIN bidang b  ON b.id = r.bidang_id
 """
-SQL_TL = SQL_TL_DASAR + """WHERE COALESCE(r.tidak_ditemukan, 0) = 0
+# sama dengan Daftar residu dan Rekap tipologi: hanya baris hasil Opname Fisik
+# Residu K1, bukan baris impor lama (berkas yang sama bisa tercatat dua kali)
+SQL_TL = SQL_TL_DASAR + """WHERE r.sumber = ? AND COALESCE(r.tidak_ditemukan, 0) = 0
   AND NULLIF(TRIM(COALESCE(r.tipologi, '')), '') IS NOT NULL
 """
 
@@ -5207,7 +5209,7 @@ def muat_residu_tl(kon, request):
     c = cakupan(request)
     peta = peta_catatan_tl(kon)
     hasil = []
-    for r in kon.execute(SQL_TL + " ORDER BY r.tahun, r.nomor_berkas"):
+    for r in kon.execute(SQL_TL + " ORDER BY r.tahun, r.nomor_berkas", (SUMBER_OPNAME,)):
         if c is not None and kunci_kec(r["kec"]) not in c:
             continue
         d = dict(r)
