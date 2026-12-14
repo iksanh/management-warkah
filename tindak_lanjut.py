@@ -239,13 +239,13 @@ for _kel in ("T1", "T2", "T3"):
         "kelompok": "Kelompok %s (sub-kode belum dipastikan)" % _kel,
         "nama": "Kelompok %s — tentukan sub-kode tipologinya dahulu di Opname Fisik Residu" % _kel,
         "rekomendasi": ["Pastikan sub-kode tipologinya (mis. %s.1, %s.2, ...) supaya surat tindak lanjut yang tepat bisa disusun." % (_kel, _kel)],
-        "dokumen": ["daftar_tindak_lanjut"],
+        "dokumen": ["daftar_tindak_lanjut"] + (["pemberitahuan_lengkapi"] if _kel == "T3" else []),
     }
 TIPOLOGI_TL["T3.4"] = {
     "kelompok": "Berkas belum lengkap/belum ada, sertipikat sudah dicetak",
     "nama": "Kode tambahan kantor (di luar pedoman resmi)",
     "rekomendasi": ["Kode ini tidak ada di Lampiran I; pastikan kode resminya (T3.1-T3.3) bila memungkinkan."],
-    "dokumen": ["daftar_tindak_lanjut", "pemberitahuan_lengkapi"],
+    "dokumen": ["pemberitahuan_lengkapi", "daftar_tindak_lanjut"],
 }
 
 URUT_TIPOLOGI = ["T1.1", "T1.2", "T1.3", "T1.4", "T1", "T2.1", "T2.2", "T2.3", "T2.4", "T2",
@@ -270,11 +270,11 @@ DOKUMEN = {
                   "petugas_hp", "tanggal_diterima"],
     },
     "pemberitahuan_lengkapi": {
-        "judul": "Surat Pemberitahuan Penyelesaian/Melengkapi Berkas ke Kepala Desa",
-        "lampiran": "format Kantah Bone Bolango", "per": "desa", "batas": 30,
-        "ket": "Ke Kepala Desa, berisi daftar berkas dan hal yang perlu dilengkapi (diambil otomatis dari Catatan Kekurangan & Keterangan tambahan).",
+        "judul": "Surat Pemberitahuan Penyelesaian Berkas PTSL (melengkapi berkas)",
+        "lampiran": "format Kantah Bone Bolango, di luar SE", "per": "desa", "batas": 30,
+        "ket": "Ke Kepala Desa, untuk tipologi yang peserta PTSL-nya diminta melengkapi berkas. Berisi daftar berkas dan hal yang perlu dilengkapi (diambil otomatis dari Catatan Kekurangan & Keterangan tambahan).",
         "isian": ["nomor", "tanggal", "penandatangan", "sebutan", "tanggal_diterima",
-                  "kalimat_batas", "jadwal_serah", "jadwal_tempat"],
+                  "jadwal_serah", "jadwal_tempat"],
     },
     "bphtb_peserta": {
         "judul": "Surat Pemberitahuan Melengkapi BPHTB",
@@ -461,8 +461,10 @@ def B(teks):
     return (teks, {"b": True})
 
 
-def KOP():
-    return {"t": "kop"}
+def KOP(versi=None):
+    """versi "times": kop Times New Roman dan isi Bookman Old Style (format surat
+    pemberitahuan melengkapi berkas Kantah Bone Bolango)."""
+    return {"t": "kop", "versi": versi}
 
 
 def PUTUS():
@@ -473,9 +475,11 @@ def SPASI(pt=12):
     return {"t": "spasi", "pt": pt}
 
 
-def META(baris, kanan=""):
-    """Nomor/Sifat/Lampiran/Hal; kanan = tempat & tanggal di baris pertama."""
-    return {"t": "meta", "baris": baris, "kanan": kanan}
+def META(baris, kanan="", lebar_nilai=7.0, lebar_label=2.4):
+    """Nomor/Sifat/Lampiran/Hal; kanan = tempat & tanggal di baris pertama.
+    lebar_nilai: lebar kolom nilai Nomor (cm); sisanya untuk tanggal."""
+    return {"t": "meta", "baris": baris, "kanan": kanan, "lebar_nilai": lebar_nilai,
+            "lebar_label": lebar_label}
 
 
 def ISIAN(baris, kiri_cm=4.2):
@@ -492,9 +496,9 @@ def TABEL(kepala, baris, lebar, rata=None, font=10, kepala_abu=True):
             "rata": rata or ["center"] * len(kepala), "font": font, "abu": kepala_abu}
 
 
-def TTD(kiri=None, kanan=None, tengah=None):
+def TTD(kiri=None, kanan=None, tengah=None, rata_kanan="left"):
     """Blok tanda tangan; tiap sisi daftar baris (str atau (str, gaya))."""
-    return {"t": "ttd", "kiri": kiri, "kanan": kanan, "tengah": tengah}
+    return {"t": "ttd", "kiri": kiri, "kanan": kanan, "tengah": tengah, "rata_kanan": rata_kanan}
 
 
 def baris_pejabat(kode, nama_garis=True, awal=None):
@@ -736,6 +740,9 @@ def surat_pernyataan_tolak(ctx):
 
 
 def surat_pemberitahuan_lengkapi(ctx):
+    """Format surat Kantah Bone Bolango (tidak diatur dalam SE): kop Times New
+    Roman, isi Bookman Old Style 12, tabel Bookman 10 dengan kolom "Hal yang
+    Perlu Dilengkapi" berpoin, tanda tangan di kanan rata tengah."""
     isian, sebutan, desa, kec = _ctx(ctx)
     berkas = ctx["berkas"]
     th = _tahun_teks(berkas)
@@ -745,39 +752,34 @@ def surat_pemberitahuan_lengkapi(ctx):
     baris = []
     for i, b in enumerate(berkas, 1):
         kurang = b.get("kekurangan") or ([bawaan] if bawaan else ["-"])
-        baris.append(["%d." % i, berkas_tahun(b), hak_desa(b, desa), b.get("nama") or "-", kurang])
-    blok = [KOP(), META([
-        ("Nomor", isian.get("nomor") or nomor_bawaan(isian.get("tanggal"))),
-        ("Sifat", "Penting"),
+        hak = (b.get("nomor_hak") or "").strip() or "-"
+        baris.append(["%d." % i, berkas_tahun(b), "%s\n%s %s" % (hak, sebutan, desa),
+                      b.get("nama") or "-", kurang])
+    nomor = isian.get("nomor") or nomor_bawaan(isian.get("tanggal")).replace(" " * 10, "." * 8)
+    blok = [KOP("times"), META([
+        ("Nomor", nomor),
         ("Lampiran", "-"),
         ("Hal", "Pemberitahuan Penyelesaian Berkas PTSL Tahun %s" % th),
-    ], kanan="%s, %s" % (TEMPAT, tgl)), SPASI(10),
-        P("Yth. Kepala %s %s" % (sebutan, desa)), P("Kecamatan %s" % kec), P("di Tempat", after=10),
+    ], kanan="%s, %s" % (TEMPAT, tgl), lebar_nilai=6.55, lebar_label=2.1), SPASI(12),
+        P("Yth. Kepala %s %s" % (sebutan, desa)), P("Kecamatan %s" % kec), P("di Tempat", after=12),
         P("Sehubungan dengan pelaksanaan Program Pendaftaran Tanah Sistematis Lengkap (PTSL) Tahun "
-          "Anggaran %s di Kabupaten Bone Bolango, masih terdapat %d (%s) sertipikat di %s %s yang "
+          "Anggaran %s di Kabupaten Bone Bolango, masih terdapat %d sertipikat di %s %s yang "
           "belum diambil oleh pemegang hak. Adapun rinciannya sebagai berikut:"
-          % (th, n, terbilang(n), sebutan, desa), align="both", first=1.25, after=6),
-        TABEL(["No.", "Nomor Berkas", "Nomor Hak/Desa", "Nama Pemegang Hak", "Hal yang Perlu Dilengkapi"],
-              baris, [1.0, 2.6, 3.0, 3.4, 6.0], ["center", "center", "center", "center", "left"]),
+          % (th, n, sebutan, desa), align="both", first=1.25, after=6),
+        TABEL(["No.", "Nomor Berkas", "Nomor Hak/\nDesa", "Nama Pemegang Hak", "Hal yang Perlu Dilengkapi"],
+              baris, [1.0, 2.3, 4.0, 3.0, 5.7], ["center", "center", "center", "center", "left"]),
         SPASI(6),
         P("Untuk itu, kami mohon bantuan Bapak/Ibu Kepala %s untuk mengumumkan daftar tersebut di "
           "kantor %s dan menyampaikan kepada pemegang hak agar segera melengkapi persyaratan yang "
           "masih kurang serta menghubungi Kantor Pertanahan Kabupaten Bone Bolango untuk proses "
           "penyerahan sertipikat." % (sebutan, sebutan.lower()), align="both", first=1.25, after=6)]
-    if isian.get("kalimat_batas"):
-        blok.append(P("Apabila dalam jangka waktu 30 (tiga puluh) hari kalender sejak surat ini "
-                      "diterima persyaratan tersebut belum dilengkapi, terhadap berkas yang "
-                      "bersangkutan akan ditindaklanjuti sesuai Petunjuk Penyelesaian K1 PTSL "
-                      "(%s), termasuk pembatalan nomor hak." % SURAT_SEKJEN,
-                      align="both", first=1.25, after=6))
     j = _kalimat_jadwal(isian)
     if j:
         blok.append(j)
     blok += [P("Demikian disampaikan. Atas perhatian dan kerja sama Bapak/Ibu, kami ucapkan "
-               "terima kasih.", align="both", first=1.25, after=10),
-             TTD(kanan=baris_pejabat(isian.get("penandatangan"), nama_garis=False))]
-    if isian.get("tanggal_diterima"):
-        blok += [SPASI(8), P("Diterima tanggal %s" % tgl_id(isian["tanggal_diterima"]), size=10)]
+               "terima kasih.", align="both", first=1.25, after=12),
+             TTD(kanan=baris_pejabat(isian.get("penandatangan"), nama_garis=False),
+                 rata_kanan="center")]
     return blok
 
 
@@ -1182,11 +1184,14 @@ class _Docx:
                 '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>'
                 % (cx, cy, self.gambar_id, self.gambar_id, self.gambar_id, cx, cy))
 
-    def kop(self, putus=False):
+    def kop(self, putus=False, versi=None):
         teks = []
-        ukuran = [14, 14, 13, 13]
+        if versi == "times":
+            ukuran, font_kop, alamat = [17, 17, 15, 15], "Times New Roman", 11
+        else:
+            ukuran, font_kop, alamat = [14, 14, 13, 13], FONT_KOP, 8
         for i, baris in enumerate(KOP_TEKS["baris"]):
-            teks.append(_p([(baris, {"b": True, "font": FONT_KOP, "size": ukuran[i]})],
+            teks.append(_p([(baris, {"b": True, "font": font_kop, "size": ukuran[i]})],
                            align="center", putus=False))
         sel_logo = _tc(1650, "<w:p>%s%s</w:p>" % (_ppr(align="center"), self.logo()),
                        tanpa_garis=True)
@@ -1194,13 +1199,13 @@ class _Docx:
         awal = "<w:p>%s</w:p>" % _ppr(putus=True, line=240) if putus else ""
         return (awal + _tbl([1650, LEBAR_TEKS + 600 - 1650], [_tr([sel_logo, sel_teks])],
                             garis=False)
-                + _p([(KOP_TEKS["alamat"], {"font": "Arial Narrow", "size": 8})], align="center",
+                + _p([(KOP_TEKS["alamat"], {"font": "Arial Narrow", "size": alamat})], align="center",
                      garis_bawah=True, after=8))
 
     def blok(self, b, putus):
         t = b["t"]
         if t == "kop":
-            return self.kop(putus)
+            return self.kop(putus, b.get("versi"))
         if t == "p":
             return _p(b["runs"], ukuran=b.get("size", 12),
                       gaya={"i": True} if b.get("i") else None,
@@ -1223,7 +1228,7 @@ class _Docx:
         return ""
 
     def meta(self, b, putus):
-        k1, k2 = int(2.4 * CM), int(7.0 * CM)
+        k1, k2 = int(b.get("lebar_label", 2.4) * CM), int(b.get("lebar_nilai", 7.0) * CM)
         k3 = LEBAR_TEKS - k1 - k2
         baris = []
         for i, (lab, nilai) in enumerate(b["baris"]):
@@ -1294,7 +1299,8 @@ class _Docx:
         lebar = [kiri, LEBAR_TEKS - kiri]
         return awal + _tbl(lebar, [_tr([_tc(lebar[0], kolom(b.get("kiri")), valign="top",
                                             tanpa_garis=True),
-                                        _tc(lebar[1], kolom(b.get("kanan")), valign="top",
+                                        _tc(lebar[1], kolom(b.get("kanan"), b.get("rata_kanan", "left")),
+                                            valign="top",
                                             tanpa_garis=True)])], garis=False)
 
 
@@ -1326,6 +1332,7 @@ def ke_docx(blok, judul="Surat", moto=False):
                MARGIN["kiri"]))
     dokumen = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                '<w:document %s><w:body>%s%s</w:body></w:document>' % (NS, "".join(isi), sect))
+    font_isi = "Bookman Old Style" if _versi_kop(blok) == "times" else None
     gaya = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
             '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="%s" w:hAnsi="%s" w:cs="%s" '
@@ -1339,6 +1346,10 @@ def ke_docx(blok, judul="Surat", moto=False):
             '<w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/>'
             '<w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>'
             % (FONT, FONT, FONT, FONT))
+    if font_isi:
+        # isi surat format Kantah memakai Bookman Old Style ("Arial Narrow" tidak kena)
+        dokumen = dokumen.replace('="%s"' % FONT, '="%s"' % font_isi)
+        gaya = gaya.replace('="%s"' % FONT, '="%s"' % font_isi)
     pengaturan = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                   '<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
                   '<w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/>'
@@ -1346,7 +1357,7 @@ def ke_docx(blok, judul="Surat", moto=False):
                   'w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>'
                   '</w:settings>')
     kaki_xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr %s>%s</w:ftr>'
-                % (NS, _p([(MOTO, {"color": "00A6D6", "size": 12})], align="center")))
+                % (NS, _p([(MOTO, {"color": "00A6D6", "size": 12, "font": "Freestyle Script"})], align="center")))
     rel_dok = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
                '<Relationship Id="rIdGaya" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
@@ -1396,6 +1407,10 @@ def ke_docx(blok, judul="Surat", moto=False):
         with open(LOGO, "rb") as f:
             z.writestr("word/media/logo_atrbpn.png", f.read())
     return buf.getvalue()
+
+
+def _versi_kop(blok):
+    return next((b.get("versi") for b in blok if b["t"] == "kop"), None)
 
 
 # ================================================================== pratinjau HTML
@@ -1501,10 +1516,12 @@ def ke_html_halaman(blok, moto=False):
                 kini.append('<div class="sr-ttd-tengah">%s</div>' % _html_baris(b["tengah"], "center"))
             else:
                 kini.append('<div class="sr-ttd"><div>%s</div><div>%s</div></div>'
-                            % (_html_baris(b.get("kiri")), _html_baris(b.get("kanan"))))
+                            % (_html_baris(b.get("kiri")),
+                               _html_baris(b.get("kanan"), b.get("rata_kanan", "left"))))
     halaman.append(kini)
     kaki = '<div class="sr-moto">%s</div>' % MOTO if moto else ""
-    return ['<section class="sr-hal">%s%s</section>' % ("".join(h), kaki) for h in halaman if h]
+    kelas = "sr-hal sr-times" if _versi_kop(blok) == "times" else "sr-hal"
+    return ['<section class="%s">%s%s</section>' % (kelas, "".join(h), kaki) for h in halaman if h]
 
 
 CSS_PRATINJAU = """
@@ -1530,7 +1547,12 @@ CSS_PRATINJAU = """
 .sr-tabel ul{margin:0;padding-left:14px}
 .sr-ttd{display:grid;grid-template-columns:1fr 1fr;break-inside:avoid}
 .sr-ttd-tengah{text-align:center;break-inside:avoid}
-.sr-moto{position:absolute;left:0;right:0;bottom:1cm;text-align:center;color:#00a6d6}
+.sr-times{font-family:'Bookman Old Style',Georgia,serif}
+.sr-times .sr-kop div{font-family:'Times New Roman',Times,serif}
+.sr-times .sr-kop b{font-size:17pt}.sr-times .sr-kop b:nth-child(n+3){font-size:15pt}
+.sr-times .sr-alamat{font-size:11pt}
+.sr-moto{position:absolute;left:0;right:0;bottom:1cm;text-align:center;color:#00a6d6;
+ font-family:'Freestyle Script',cursive;font-size:12pt}
 @media print{.sr-wadah{background:none;padding:0;gap:0}.sr-hal{box-shadow:none;page-break-after:always;
  min-height:auto}.sr-alat{display:none}@page{size:A4;margin:0}}
 """
