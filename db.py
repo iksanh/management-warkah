@@ -387,6 +387,52 @@ CREATE TABLE IF NOT EXISTS tl_berkas (
     PRIMARY KEY (surat_id, residu_id)
 );
 CREATE INDEX IF NOT EXISTS ix_tl_berkas_residu ON tl_berkas (residu_id);
+
+-- jadwal (dan realisasi) penyerahan sertipikat per desa, tidak harus berasal
+-- dari surat yang disusun di aplikasi. Berkas yang ditandai "diserahkan" juga
+-- dicatat sebagai sudah diserahkan di tabel residu (tanggal & petugasnya).
+CREATE TABLE IF NOT EXISTS tl_jadwal (
+    id             INTEGER PRIMARY KEY,
+    kunci_desa     TEXT NOT NULL,
+    kecamatan      TEXT,
+    desa           TEXT,
+    tanggal        TEXT NOT NULL,
+    jam            TEXT,
+    tempat         TEXT,
+    petugas        TEXT,
+    pendamping     TEXT,
+    status         TEXT NOT NULL DEFAULT 'rencana',
+    catatan        TEXT,
+    unggah_id      INTEGER,
+    dibuat_oleh    TEXT,
+    dibuat_pada    TEXT,
+    diubah_oleh    TEXT,
+    diubah_pada    TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_tl_jadwal_desa ON tl_jadwal (kunci_desa, tanggal);
+
+CREATE TABLE IF NOT EXISTS tl_jadwal_berkas (
+    jadwal_id      INTEGER NOT NULL REFERENCES tl_jadwal (id) ON DELETE CASCADE,
+    residu_id      INTEGER NOT NULL,
+    hasil          TEXT,
+    penerima       TEXT,
+    PRIMARY KEY (jadwal_id, residu_id)
+);
+CREATE INDEX IF NOT EXISTS ix_tl_jadwal_berkas_residu ON tl_jadwal_berkas (residu_id);
+
+-- salinan surat/berita acara/daftar penyerahan yang diunggah (dibuat di luar
+-- menu persuratan). Isinya disimpan di basis data supaya tidak hilang saat
+-- folder rilis diganti.
+CREATE TABLE IF NOT EXISTS tl_unggahan (
+    id             INTEGER PRIMARY KEY,
+    nama           TEXT NOT NULL,
+    tipe           TEXT,
+    ukuran         INTEGER,
+    isi            BLOB,
+    teks           TEXT,
+    dibuat_oleh    TEXT,
+    dibuat_pada    TEXT
+);
 """
 
 # daftar nilai baku untuk dropdown di aplikasi
@@ -448,6 +494,10 @@ TAMBAHAN_KOLOM = {
         ("terakhir_masuk", "TEXT"),
         # menu Tindak Lanjut Tipologi; hanya bisa diatur akun auth.PENGATUR_TL
         ("akses_tindak_lanjut", "INTEGER NOT NULL DEFAULT 0"),
+    ],
+    # surat yang tidak disusun di aplikasi tetapi diunggah
+    "tl_surat": [
+        ("unggah_id", "INTEGER"),
     ],
 }
 

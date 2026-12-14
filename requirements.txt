@@ -6,3 +6,5 @@ python-multipart==0.0.29
 reportlab==5.0.1
 pandas==3.0.3
 openpyxl==3.1.5
+pypdf>=4.0
+

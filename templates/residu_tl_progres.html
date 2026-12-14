@@ -11,6 +11,14 @@
   <a href="/residu/tindak-lanjut/progres" class="aktif">Progres &amp; jadwal</a>
 </div>
 
+{% if pesan %}<div class="pesan sukses">{{ pesan }}</div>{% endif %}
+
+<div class="deret-tombol" style="margin-bottom:14px">
+  <a class="tombol" href="/residu/tindak-lanjut/jadwal/baru">+ Jadwal penyerahan</a>
+  <a class="tombol kedua" href="/residu/tindak-lanjut/unggah">Unggah surat</a>
+  <span class="kecil redup" style="align-self:center">Surat/BA/daftar penyerahan yang dibuat di luar menu ini cukup diunggah — progres berkasnya tercatat otomatis.</span>
+</div>
+
 <div class="kartu">
   <form class="saring" method="get">
     <div class="bidang-isian">
@@ -31,7 +39,7 @@
     <div class="nilai">{{ hitung.tunggu | angka }}</div><div class="label">Berkas menunggu (dalam batas)</div>
   </div>
   <div class="angka-kotak">
-    <div class="nilai">{{ jadwal_datang | length }}</div><div class="label">Jadwal penyerahan mendatang</div>
+    <div class="nilai">{{ (jadwal_datang | length) + (jadwal_rencana | length) }}</div><div class="label">Jadwal penyerahan mendatang</div>
   </div>
   <div class="angka-kotak">
     <div class="nilai">{{ hitung.siap | angka }}</div><div class="label">Dilengkapi, siap diserahkan</div>
@@ -48,6 +56,41 @@
   <h2 style="padding:14px 16px 0">Jadwal penyerahan</h2>
   <div class="gulir">
     <table>
+      <thead><tr><th>Tanggal &amp; jam</th><th>Desa</th><th>Tempat</th><th>Petugas</th><th class="angka">Berkas</th><th class="angka">Sudah diserahkan</th><th></th></tr></thead>
+      <tbody>
+      {% for j in jadwal_rencana %}
+        <tr class="{{ 'redup' if j.tanggal < hari.isoformat() }}">
+          <td class="nowrap"><strong>{{ hari_tgl(j.tanggal) }}</strong>{{ (' · ' ~ j.jam) if j.jam }}
+            {% if j.tanggal == hari.isoformat() %} <span class="tanda oranye">hari ini</span>
+            {% elif j.tanggal < hari.isoformat() %} <span class="tanda abu">lewat — isi hasilnya</span>{% endif %}</td>
+          <td>{{ j.desa }} <span class="redup kecil">({{ j.kecamatan }})</span></td>
+          <td>{{ j.tempat or '—' }}</td>
+          <td>{{ j.petugas or '—' }}{{ (', ' ~ j.pendamping) if j.pendamping }}</td>
+          <td class="angka">{{ j.n }}</td><td class="angka">{{ j.n_serah }}</td>
+          <td><a href="/residu/tindak-lanjut/jadwal/{{ j.id }}">Buka</a></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="7" class="kosong">Belum ada jadwal penyerahan. Klik <em>+ Jadwal penyerahan</em>.</td></tr>
+      {% endfor %}
+      {% if jadwal_selesai %}
+        <tr><td colspan="7" class="kecil redup" style="background:var(--kertas)">Penyerahan yang sudah selesai (15 terakhir)</td></tr>
+        {% for j in jadwal_selesai %}
+        <tr>
+          <td class="nowrap">{{ j.tanggal | tanggal }}{{ (' · ' ~ j.jam) if j.jam }} <span class="tanda hijau">selesai</span></td>
+          <td>{{ j.desa }} <span class="redup kecil">({{ j.kecamatan }})</span></td>
+          <td>{{ j.tempat or '—' }}</td><td>{{ j.petugas or '—' }}</td>
+          <td class="angka">{{ j.n }}</td><td class="angka">{{ j.n_serah }}</td>
+          <td><a href="/residu/tindak-lanjut/jadwal/{{ j.id }}">Buka</a></td>
+        </tr>
+        {% endfor %}
+      {% endif %}
+      </tbody>
+    </table>
+  </div>
+  {% if jadwal_datang or jadwal_lewat %}
+  <h3 style="padding:10px 16px 0;margin:0;font-size:1em">Jadwal yang tertulis di surat</h3>
+  <div class="gulir">
+    <table>
       <thead><tr><th>Tanggal</th><th>Desa</th><th>Tipologi</th><th>Tempat</th><th>Surat</th><th class="angka">Berkas</th><th class="angka">Sudah diambil</th></tr></thead>
       <tbody>
       {% for s in jadwal_datang %}
@@ -62,7 +105,7 @@
           <td class="angka">{{ s.n_ambil }}</td>
         </tr>
       {% else %}
-        <tr><td colspan="7" class="kosong">Belum ada jadwal penyerahan mendatang. Isi jadwal saat menyusun surat atau di halaman surat.</td></tr>
+        <tr><td colspan="7" class="kosong">Tidak ada jadwal mendatang di surat.</td></tr>
       {% endfor %}
       {% if jadwal_lewat %}
         <tr><td colspan="7" class="kecil redup" style="background:var(--kertas)">Jadwal yang sudah lewat (10 terakhir)</td></tr>
@@ -78,6 +121,7 @@
       </tbody>
     </table>
   </div>
+  {% endif %}
 </div>
 
 <div class="kartu rapat">
@@ -167,6 +211,9 @@
     <details class="tlt-grup">
       <summary><strong>{{ g.desa }}</strong> <span class="redup">({{ g.kec }})</span> · {{ g.kode }} ·
         <span class="tanda biru">{{ g.berkas | length }} berkas</span></summary>
+      <div class="deret-tombol" style="margin:8px 0">
+        <a class="tombol kecil" href="/residu/tindak-lanjut/jadwal/baru?d={{ g.kunci | urlencode }}&pilih={{ g.berkas | map(attribute='r') | map(attribute='id') | join(',') }}">Jadwalkan penyerahan</a>
+      </div>
       <table>
         <thead><tr><th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang</th></tr></thead>
         <tbody>
