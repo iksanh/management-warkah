@@ -1,0 +1,267 @@
+{% extends "dasar.html" %}
+{% block judul %}{{ kode }} {{ desa }} — Tindak Lanjut Tipologi{% endblock %}
+{% block isi %}
+
+<p class="kecil" style="margin:0 0 6px">
+  <a href="/residu/tindak-lanjut?t={{ kode }}#per-desa">← Tindak lanjut {{ kode }} per desa</a>
+</p>
+<h1>{{ kode }} · Desa {{ desa }} <span class="redup" style="font-weight:400">— Kec. {{ kec }}</span></h1>
+<p class="jelas">{{ info.nama }}. {{ baris | length }} berkas, tahun PTSL {{ tahun | join(', ') }}.</p>
+
+<details class="bantuan">
+  <summary>Rekomendasi penyelesaian {{ kode }} (Lampiran I)</summary>
+  <div class="bantuan-isi"><ol>{% for x in info.rekomendasi %}<li>{{ x }}</li>{% endfor %}</ol></div>
+</details>
+
+<form method="post" action="/residu/tindak-lanjut/dokumen" id="tlt-borang">
+  <input type="hidden" name="t" value="{{ kode }}">
+  <input type="hidden" name="d" value="{{ kunci }}">
+
+  <div class="kartu rapat">
+    <div class="tlt-kepala">
+      <h2>Berkas</h2>
+      <span class="kecil redup" id="tlt-jumlah"></span>
+    </div>
+    <div class="gulir">
+      <table class="tlt-tabel">
+        <thead>
+          <tr>
+            <th><input type="checkbox" id="tlt-semua" title="Pilih semua"></th>
+            <th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang hak</th>
+            <th>Seri blanko</th>
+            <th style="min-width:260px">Kekurangan / hal yang perlu dilengkapi
+              <span class="redup" style="font-weight:400">(satu baris satu hal; bisa disunting untuk surat ini)</span></th>
+            <th>Progres</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for r in baris %}
+          <tr class="{{ 'tlt-selesai' if r.st.kunci == 'selesai' }}">
+            <td><input type="checkbox" name="rid" value="{{ r.id }}" class="tlt-pilih" {{ 'checked' if r.dipilih }}></td>
+            <td class="mono nowrap">{{ r.nomor_berkas or '—' }}</td>
+            <td>{{ r.tahun or '—' }}</td>
+            <td class="mono kecil nowrap" title="{{ r.nomor_hak_asli or '' }}">{{ r.nomor_hak or r.nomor_hak_asli or '—' }}</td>
+            <td>{{ r.nama_pemegang or r.pemilik_akhir or '—' }}</td>
+            <td class="mono kecil">{{ r.no_seri_blanko or '—' }}</td>
+            <td>
+              <textarea name="kurang_{{ r.id }}" rows="{{ [2, r.kurang | length] | max }}" class="tlt-kurang"
+                        placeholder="tidak ada catatan kekurangan">{{ r.kurang | join('\n') }}</textarea>
+              {% if r.internal %}
+                <div class="kecil redup">Catatan internal (tidak dicetak): {{ r.internal | join('; ') }}</div>
+              {% endif %}
+            </td>
+            <td>
+              <span class="tanda {{ r.st.warna }}">{{ r.st.label }}</span>
+              {% if r.st.ket %}<div class="kecil redup">{{ r.st.ket }}</div>{% endif %}
+              {% for s in r.st.surat %}
+                <div class="kecil"><a href="/residu/tindak-lanjut/surat/{{ s.id }}">#{{ s.id }} {{ dokumen[s.jenis].judul if s.jenis in dokumen else s.jenis }}</a>
+                  {% if s.hasil %}· <em>{{ s.hasil }}</em>{% endif %}</div>
+              {% endfor %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="kartu">
+    <h2>Susun dokumen</h2>
+    <div class="baris-borang">
+      <div class="bidang-isian" style="min-width:320px; flex:2">
+        <label for="jenis">Jenis dokumen</label>
+        <select id="jenis" name="jenis">
+          <optgroup label="Sesuai rekomendasi {{ kode }}">
+            {% for j in dok %}<option value="{{ j }}" {{ 'selected' if j == jenis }}>{{ dokumen[j].judul }} ({{ dokumen[j].lampiran }})</option>{% endfor %}
+          </optgroup>
+          <optgroup label="Dokumen lain">
+            {% for j in lain %}<option value="{{ j }}" {{ 'selected' if j == jenis }}>{{ dokumen[j].judul }} ({{ dokumen[j].lampiran }})</option>{% endfor %}
+          </optgroup>
+        </select>
+        <p class="kecil redup" id="tlt-ket" style="margin:4px 0 0"></p>
+      </div>
+    </div>
+
+    <div class="tlt-isian">
+      <div class="bidang-isian" data-isian="nomor">
+        <label for="f-nomor">Nomor surat</label>
+        <input type="text" id="f-nomor" name="nomor" placeholder="{{ nomor_bawaan }}">
+        <small class="redup">kosong = dicetak {{ nomor_bawaan }}</small>
+      </div>
+      <div class="bidang-isian" data-isian="nomor_ba">
+        <label for="f-nomor-ba">Nomor berita acara</label>
+        <input type="text" id="f-nomor-ba" name="nomor_ba" placeholder="boleh dikosongkan">
+      </div>
+      <div class="bidang-isian" data-isian="tanggal">
+        <label for="f-tanggal">Tanggal surat/BA</label>
+        <input type="date" id="f-tanggal" name="tanggal" value="{{ isian.tanggal }}">
+      </div>
+      <div class="bidang-isian" data-isian="penandatangan">
+        <label for="f-ttd">Penandatangan</label>
+        <select id="f-ttd" name="penandatangan">
+          {% for k, p in pejabat.items() %}<option value="{{ k }}" {{ 'selected' if isian.penandatangan == k }}>{{ p.label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="bidang-isian" data-isian="sebutan">
+        <label for="f-sebutan">Desa/Kelurahan</label>
+        <select id="f-sebutan" name="sebutan">
+          <option value="Desa">Desa</option><option value="Kelurahan">Kelurahan</option>
+        </select>
+      </div>
+      <div class="bidang-isian" data-isian="ke">
+        <label for="f-ke">Pemberitahuan ke-</label>
+        <select id="f-ke" name="ke">
+          <option value="1" {{ 'selected' if isian.ke == '1' }}>1 (pertama)</option>
+          <option value="2" {{ 'selected' if isian.ke == '2' }}>2 (kedua/terakhir)</option>
+        </select>
+      </div>
+      <div class="bidang-isian" data-isian="tanggal_diterima">
+        <label for="f-terima">Tanggal diterima desa/peserta</label>
+        <input type="date" id="f-terima" name="tanggal_diterima">
+        <small class="redup">mulai hitung batas; boleh diisi nanti</small>
+      </div>
+      <div class="bidang-isian" data-isian="jadwal_serah">
+        <label for="f-jadwal">Jadwal penyerahan sertipikat</label>
+        <input type="date" id="f-jadwal" name="jadwal_serah">
+      </div>
+      <div class="bidang-isian" data-isian="jadwal_tempat">
+        <label for="f-tempat">Tempat penyerahan</label>
+        <input type="text" id="f-tempat" name="jadwal_tempat" placeholder="mis. Kantor Desa {{ desa }}">
+      </div>
+      <div class="bidang-isian" data-isian="petugas_nama">
+        <label for="f-ptg">Nama petugas (kontak)</label>
+        <input type="text" id="f-ptg" name="petugas_nama">
+      </div>
+      <div class="bidang-isian" data-isian="petugas_hp">
+        <label for="f-hp">Nomor HP petugas</label>
+        <input type="text" id="f-hp" name="petugas_hp" inputmode="tel">
+      </div>
+      <div class="bidang-isian" data-isian="tu_nama">
+        <label for="f-tu">Kasubbag Tata Usaha (nama)</label>
+        <input type="text" id="f-tu" name="tu_nama" value="{{ isian.tu_nama or '' }}" placeholder="kosong = titik-titik">
+      </div>
+      <div class="bidang-isian" data-isian="tu_nip">
+        <label for="f-tunip">NIP Kasubbag TU</label>
+        <input type="text" id="f-tunip" name="tu_nip" value="{{ isian.tu_nip or '' }}">
+      </div>
+      <div class="bidang-isian" data-isian="pelaksana_nama">
+        <label for="f-pl">Petugas pelaksana (nama)</label>
+        <input type="text" id="f-pl" name="pelaksana_nama">
+      </div>
+      <div class="bidang-isian" data-isian="pelaksana_nip">
+        <label for="f-plnip">NIP petugas pelaksana</label>
+        <input type="text" id="f-plnip" name="pelaksana_nip">
+      </div>
+      <div class="bidang-isian" data-isian="nomor_ba_batal">
+        <label for="f-bab">Nomor BA Pembatalan Hak</label>
+        <input type="text" id="f-bab" name="nomor_ba_batal" value="{{ isian.nomor_ba_batal or '' }}">
+      </div>
+      <div class="bidang-isian" data-isian="nomor_di">
+        <label for="f-di">Nomor Daftar Isian (DI)</label>
+        <input type="text" id="f-di" name="nomor_di" placeholder="mis. DI 302 No. …">
+      </div>
+      <div class="bidang-isian" data-isian="kluster">
+        <label for="f-kl">Pindah ke kluster</label>
+        <select id="f-kl" name="kluster">
+          {% for k in ['K3.1', 'K3.3', 'K2'] %}<option value="{{ k }}" {{ 'selected' if isian.kluster == k }}>{{ k }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="bidang-isian" data-isian="varian">
+        <label for="f-var">Keadaan blanko</label>
+        <select id="f-var" name="varian">
+          <option value="b" {{ 'selected' if isian.varian == 'b' }}>Rusak/tertukar</option>
+          <option value="a" {{ 'selected' if isian.varian == 'a' }}>Hilang (sesudah BA Pemeriksaan)</option>
+        </select>
+      </div>
+      <div class="bidang-isian" data-isian="ba_periksa_nomor">
+        <label for="f-bpn">Nomor BA Pemeriksaan</label>
+        <input type="text" id="f-bpn" name="ba_periksa_nomor">
+      </div>
+      <div class="bidang-isian" data-isian="ba_periksa_tanggal">
+        <label for="f-bpt">Tanggal BA Pemeriksaan</label>
+        <input type="date" id="f-bpt" name="ba_periksa_tanggal">
+      </div>
+      <div class="bidang-isian tlt-cek" data-isian="kalimat_batas">
+        <label><input type="checkbox" name="kalimat_batas" value="1" {{ 'checked' if isian.kalimat_batas }}>
+          Cantumkan batas 30 hari kalender</label>
+      </div>
+    </div>
+
+    <div class="deret-tombol" style="margin-top:14px">
+      <button type="submit" name="aksi" value="pratinjau" formtarget="_blank" class="kedua">Pratinjau</button>
+      <button type="submit" name="aksi" value="unduh" class="kedua">Unduh Word saja</button>
+      <button type="submit" name="aksi" value="catat" class="hijau">Unduh Word &amp; catat ke progres</button>
+    </div>
+    <p class="kecil redup" style="margin:8px 0 0">
+      <em>Catat ke progres</em> menyimpan surat ini (berkas, kekurangan, tanggal) supaya jadwal, batas
+      waktu, dan rekomendasi pembatalannya terpantau. Unduh ulang kapan saja dari halaman suratnya.
+    </p>
+  </div>
+</form>
+
+<div class="kartu rapat">
+  <h2 style="padding:14px 16px 0">Riwayat surat {{ kode }} desa ini</h2>
+  <div class="gulir">
+    <table>
+      <thead><tr><th>#</th><th>Dokumen</th><th>Nomor</th><th>Tanggal</th><th>Diterima</th><th class="angka">Berkas</th><th>Status</th><th>Dibuat</th></tr></thead>
+      <tbody>
+      {% for s in surat %}
+        <tr class="{{ 'tlt-batal' if s.status == 'batal' }}">
+          <td><a href="/residu/tindak-lanjut/surat/{{ s.id }}">#{{ s.id }}</a></td>
+          <td>{{ dokumen[s.jenis].judul if s.jenis in dokumen else s.jenis }}</td>
+          <td class="mono kecil">{{ s.nomor_surat or '—' }}</td>
+          <td class="nowrap">{{ s.tanggal_surat | tanggal }}</td>
+          <td class="nowrap">{{ (s.tanggal_kirim | tanggal) if s.tanggal_kirim else '—' }}</td>
+          <td class="angka">{{ s.n }}</td>
+          <td><span class="tanda {{ 'abu' if s.status == 'batal' else ('hijau' if s.status == 'selesai' else 'biru') }}">{{ s.status }}</span></td>
+          <td class="kecil redup">{{ s.dibuat_oleh }}<br>{{ s.dibuat_pada }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="8" class="kosong">Belum ada surat yang dicatat untuk {{ kode }} di desa ini.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+(function () {
+  var DOK = {{ dokumen | tojson }};
+  var pilihJenis = document.getElementById('jenis');
+  var ket = document.getElementById('tlt-ket');
+  function tampil() {
+    var d = DOK[pilihJenis.value];
+    document.querySelectorAll('[data-isian]').forEach(function (el) {
+      el.hidden = d.isian.indexOf(el.dataset.isian) < 0;
+    });
+    ket.textContent = d.ket + (d.per === 'peserta' ? ' (Satu halaman per berkas terpilih.)' : '')
+      + (d.batas ? ' Batas waktu: ' + d.batas + ' hari kalender.' : '');
+  }
+  pilihJenis.addEventListener('change', tampil);
+  tampil();
+
+  var semua = document.getElementById('tlt-semua');
+  var kotak = Array.prototype.slice.call(document.querySelectorAll('.tlt-pilih'));
+  var jumlah = document.getElementById('tlt-jumlah');
+  function hitung() {
+    var n = kotak.filter(function (k) { return k.checked; }).length;
+    jumlah.textContent = n + ' dari ' + kotak.length + ' berkas dipilih';
+    semua.checked = n === kotak.length;
+    semua.indeterminate = n > 0 && n < kotak.length;
+  }
+  semua.addEventListener('change', function () {
+    kotak.forEach(function (k) { k.checked = semua.checked; });
+    hitung();
+  });
+  kotak.forEach(function (k) { k.addEventListener('change', hitung); });
+  hitung();
+  document.getElementById('tlt-borang').addEventListener('submit', function (e) {
+    if (!kotak.some(function (k) { return k.checked; })) {
+      e.preventDefault();
+      alert('Centang dulu berkas yang masuk ke surat ini.');
+    }
+  });
+})();
+</script>
+
+{% endblock %}

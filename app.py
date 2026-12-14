@@ -28,6 +28,7 @@ import db
 import impor
 import impor_residu
 import laporan
+import tindak_lanjut as tl
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(BASE_DIR, "templates"))
@@ -126,6 +127,8 @@ def konteks(request: Request, **tambahan):
         "petugas_aktif": petugas_aktif(request),
         "admin": is_admin(request),
         "hanya_residu": hanya_residu(request),
+        "boleh_tl": boleh_tl(request),
+        "pengatur_tl": pengatur_tl(request),
         "wilayah_tim": auth.WILAYAH_TIM,
         "boleh_kec": lambda kec: boleh_kec(request, kec),
         "pilihan": db.PILIHAN,
@@ -4988,6 +4991,7 @@ async def daftar_pengguna(request: Request):
     baris = kon.execute(
         "SELECT p.id, p.nama, p.username, p.peran, p.aktif, p.terakhir_masuk, "
         "p.dibuat_pada, p.sandi_diubah_pada, (p.sandi IS NOT NULL) AS ada_sandi, "
+        "p.akses_tindak_lanjut, "
         "(SELECT COUNT(*) FROM penugasan t WHERE t.petugas = p.nama) AS desa "
         "FROM petugas p ORDER BY p.peran, p.nama").fetchall()
     riwayat = hitung_riwayat_petugas(kon)
@@ -5114,6 +5118,654 @@ async def simpan_pengguna(request: Request):
     return RedirectResponse(tujuan, status_code=303)
 
 
+# ------------------------------------------- Tindak Lanjut Tipologi
+# Menu khusus (Residu PTSL): daftar berkas per tipologi per desa, penyusun
+# dokumen tindak lanjut sesuai Petunjuk Penyelesaian K1 PTSL (Surat Sekjen
+# HR.01/2123-100/XI/2022) dalam format Kantah Bone Bolango, dan pemantauan
+# progresnya (jadwal penyerahan, batas pengumuman/pemberitahuan, rekomendasi
+# pembatalan). Akses diberikan per akun oleh auth.PENGATUR_TL lewat Pengguna.
+
+def pengatur_tl(request: Request) -> bool:
+    """Akun yang boleh memberi/mencabut akses menu Tindak Lanjut Tipologi."""
+    p = pengguna(request)
+    return bool(p and p["peran"] == "Admin"
+                and (p.get("username") or "").lower() == auth.PENGATUR_TL)
+
+
+def boleh_tl(request: Request) -> bool:
+    p = pengguna(request)
+    return bool(p and (pengatur_tl(request) or p.get("akses_tindak_lanjut")))
+
+
+def tolak_tl(request: Request):
+    return tolak(request, "Menu Tindak Lanjut Tipologi belum dibuka untuk akun Anda. "
+                          "Hubungi Admin (Vivi) untuk meminta akses.")
+
+
+def kunci_desa_tl(kec, desa) -> str:
+    return kunci_kec(kec) + "|" + kunci_kec(desa)
+
+
+def nama_kec_tl(kec) -> str:
+    """Nama kecamatan rapi; tabel wilayah menyimpan huruf besar dan ejaan ganda
+    (BONEPANTAI/BONE PANTAI), jadi dicocokkan ke daftar wilayah tim lebih dulu."""
+    k = kunci_kec(kec)
+    for daftar in auth.WILAYAH_TIM.values():
+        for n in daftar:
+            if kunci_kec(n) == k:
+                return n
+    return tl.judul_kata(kec) or "(tanpa kecamatan)"
+
+
+def kode_tipologi_baris(teks):
+    return [k.strip() for k in (teks or "").split(",") if k.strip()]
+
+
+SQL_TL_DASAR = """
+SELECT r.id, r.tahun, r.nomor_berkas, r.nomor_hak, r.nomor_hak_asli, r.nama_pemegang,
+       r.no_seri_blanko, r.luas, r.tipologi, r.catatan_kode, r.catatan,
+       r.sudah_diserahkan, r.status, r.tanggal_serah, r.penerima,
+       COALESCE(NULLIF(TRIM(w.nama_kecamatan), ''), r.kecamatan_teks) AS kec,
+       COALESCE(NULLIF(TRIM(w.nama_desa), ''), r.desa_teks) AS desa,
+       b.pemilik_akhir, b.luas AS luas_bidang
+FROM residu r
+LEFT JOIN wilayah w ON w.id = r.wilayah_id
+LEFT JOIN bidang b  ON b.id = r.bidang_id
+"""
+SQL_TL = SQL_TL_DASAR + """WHERE COALESCE(r.tidak_ditemukan, 0) = 0
+  AND NULLIF(TRIM(COALESCE(r.tipologi, '')), '') IS NOT NULL
+"""
+
+
+def peta_catatan_tl(kon):
+    """kode catatan baku -> (kelompok, teks)."""
+    return {c["kode"]: (c["kelompok"], c["teks"]) for c in daftar_catatan(kon, semua=True)}
+
+
+def kekurangan_berkas(r, peta):
+    """(kekurangan untuk surat, catatan internal) satu berkas residu.
+
+    Kekurangan = catatan baku selain kelompok "Umum" (Lengkapi Berkas,
+    Perbaikan Data, ...) ditambah Keterangan tambahan per baris. Catatan
+    kelompok Umum (mis. "menunggu kedatangan") hanya keterangan internal dan
+    tidak dicetak di surat.
+    """
+    kurang, internal = [], []
+    for k in kode_tipologi_baris(r["catatan_kode"]):
+        kel, teks = peta.get(k, ("", k))
+        (internal if kel == "Umum" else kurang).append(teks)
+    for baris in (r["catatan"] or "").splitlines():
+        baris = baris.strip(" -•\t")
+        if baris:
+            kurang.append(baris)
+    return list(dict.fromkeys(kurang)), internal
+
+
+def muat_residu_tl(kon, request):
+    """Seluruh berkas residu bertipologi dalam cakupan akun, sudah dilengkapi
+    kunci desa dan nama tampilnya."""
+    c = cakupan(request)
+    peta = peta_catatan_tl(kon)
+    hasil = []
+    for r in kon.execute(SQL_TL + " ORDER BY r.tahun, r.nomor_berkas"):
+        if c is not None and kunci_kec(r["kec"]) not in c:
+            continue
+        d = dict(r)
+        d["kunci_desa"] = kunci_desa_tl(r["kec"], r["desa"])
+        d["kec_tampil"] = nama_kec_tl(r["kec"])
+        d["desa_tampil"] = tl.judul_kata(r["desa"]) or "(tanpa desa)"
+        d["kode"] = kode_tipologi_baris(r["tipologi"])
+        d["kurang"], d["internal"] = kekurangan_berkas(r, peta)
+        hasil.append(d)
+    return hasil
+
+
+def muat_riwayat_tl(kon):
+    """residu_id -> daftar surat tindak lanjut (yang tidak dibatalkan) yang memuatnya."""
+    peta = {}
+    for x in kon.execute(
+            "SELECT b.residu_id, b.hasil, b.hasil_tanggal, b.hasil_catatan, s.id, s.jenis, "
+            "s.tipologi, s.nomor_surat, s.tanggal_surat, s.tanggal_kirim, s.batas_hari, "
+            "s.jadwal_serah, s.jadwal_tempat, s.isian FROM tl_berkas b "
+            "JOIN tl_surat s ON s.id = b.surat_id WHERE s.status <> 'batal' "
+            "ORDER BY s.tanggal_surat, s.id"):
+        peta.setdefault(x["residu_id"], []).append(dict(x))
+    return peta
+
+
+def jatuh_tempo(s):
+    """Tanggal batas waktu surat berwaktu (date) atau None."""
+    mulai = tl.ke_tanggal(s.get("tanggal_kirim"))
+    if not mulai or not s.get("batas_hari"):
+        return None
+    return mulai + timedelta(days=int(s["batas_hari"]))
+
+
+STATUS_TL = {
+    # kunci: (label, warna tanda, urutan)
+    "belum": ("Belum ada surat", "abu", 1),
+    "proses": ("Dokumen dibuat", "biru", 2),
+    "draf": ("Surat dibuat, belum dikirim", "abu", 3),
+    "tunggu": ("Menunggu", "oranye", 4),
+    "lanjut": ("Lewat batas — lengkapi pengumuman", "oranye", 5),
+    "siap": ("Dilengkapi — siap diserahkan", "biru", 6),
+    "rekom": ("Rekomendasi pembatalan", "merah", 7),
+    "batal": ("BA pembatalan dibuat", "ungu", 8),
+    "kluster": ("Pindah kluster (BA dibuat)", "ungu", 9),
+    "selesai": ("Sudah diserahkan", "hijau", 10),
+}
+
+
+def status_tl(r, kode, riwayat, hari):
+    """Status tindak lanjut satu berkas dalam satu tipologi."""
+    semua = riwayat.get(r["id"], [])
+    sur = [x for x in semua if x["tipologi"] == kode]
+    out = {"kunci": "belum", "ket": "", "jatuh": None, "sisa": None, "surat": sur}
+    if r["sudah_diserahkan"] or any(x["hasil"] == "diambil" for x in semua):
+        out["kunci"] = "selesai"
+        tgl = r.get("tanggal_serah") or next(
+            (x["hasil_tanggal"] for x in semua if x["hasil"] == "diambil"), None)
+        out["ket"] = tl.tgl_id(tgl, "") if tgl else ""
+    elif any(x["jenis"] == "ba_pindah_kluster" for x in sur):
+        out["kunci"] = "kluster"
+    elif any(x["jenis"] == "ba_pembatalan" for x in sur):
+        out["kunci"] = "batal"
+    else:
+        berhasil = [x for x in sur if x["hasil"]]
+        akhir = berhasil[-1]["hasil"] if berhasil else None
+        berwaktu = [x for x in sur if x["jenis"] in tl.DOKUMEN_BERWAKTU]
+        terkirim = [x for x in berwaktu if x["tanggal_kirim"]]
+        if akhir == "dilengkapi":
+            out["kunci"] = "siap"
+        elif akhir == "menolak":
+            out["kunci"] = "rekom"
+            out["ket"] = "peserta menolak/tidak bersedia"
+        elif not sur:
+            out["kunci"] = "belum"
+        elif not berwaktu:
+            out["kunci"] = "proses"
+        elif not terkirim:
+            out["kunci"] = "draf"
+        else:
+            jatuh = max(jatuh_tempo(x) for x in terkirim)
+            out["jatuh"] = jatuh
+            out["sisa"] = (jatuh - hari).days
+            if hari <= jatuh:
+                out["kunci"] = "tunggu"
+                out["ket"] = "sisa %d hari (s.d. %s)" % (out["sisa"], tl.tgl_id(jatuh.isoformat()))
+            elif kode == "T1.1" and not any(x["jenis"] == "pengumuman" for x in terkirim):
+                out["kunci"] = "lanjut"
+                out["ket"] = "pemberitahuan lewat batas; umumkan dulu 30 hari di kantor desa"
+            else:
+                out["kunci"] = "rekom"
+                out["ket"] = "lewat batas %s" % tl.tgl_id(jatuh.isoformat())
+    lab, warna, urut = STATUS_TL[out["kunci"]]
+    out.update(label=lab, warna=warna, urut=urut)
+    return out
+
+
+def nilai_isian_form(form):
+    """Isian dokumen dari borang (hanya nama yang dikenal)."""
+    nama = ["nomor", "nomor_ba", "tanggal", "penandatangan", "sebutan", "tanggal_diterima",
+            "kalimat_batas", "jadwal_serah", "jadwal_tempat", "ke", "petugas_nama",
+            "petugas_hp", "tu_nama", "tu_nip", "nomor_di", "nomor_ba_batal", "kluster",
+            "varian", "ba_periksa_nomor", "ba_periksa_tanggal", "pelaksana_nama",
+            "pelaksana_nip"]
+    isian = {k: (form.get(k) or "").strip() for k in nama}
+    if isian["penandatangan"] not in tl.PEJABAT:
+        isian["penandatangan"] = "kakan"
+    if isian["sebutan"] not in ("Desa", "Kelurahan"):
+        isian["sebutan"] = "Desa"
+    for k in ("tanggal", "tanggal_diterima", "jadwal_serah", "ba_periksa_tanggal"):
+        if isian[k] and not tl.ke_tanggal(isian[k]):
+            isian[k] = ""
+    return isian
+
+
+def berkas_dokumen(r, kurang):
+    return {"tahun": r["tahun"], "nomor_berkas": r["nomor_berkas"],
+            "nomor_hak": r["nomor_hak"] or r["nomor_hak_asli"],
+            "nama": r["nama_pemegang"] or r["pemilik_akhir"],
+            "luas": r["luas"] or r["luas_bidang"], "seri": r["no_seri_blanko"],
+            "kekurangan": kurang}
+
+
+def baca_kurang(teks):
+    return [b.strip(" -•\t") for b in (teks or "").splitlines() if b.strip(" -•\t")]
+
+
+def nama_berkas_tl(jenis, kode, desa, tanggal):
+    dasar = "%s_%s_%s_%s" % (jenis, (kode or "").replace(".", "-"), desa, tanggal or hari_ini())
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", dasar) + ".docx"
+
+
+def jawab_docx(isi, nama):
+    return Response(isi, media_type=("application/vnd.openxmlformats-officedocument."
+                                     "wordprocessingml.document"),
+                    headers={"Content-Disposition": "attachment; filename=\"%s\"" % nama})
+
+
+async def tl_beranda(request: Request):
+    if not boleh_tl(request):
+        return tolak_tl(request)
+    qp = request.query_params
+    t, kec, tahun = qp.get("t") or "", qp.get("kec") or "", qp.get("tahun") or ""
+    kon = db.sambung()
+    semua = muat_residu_tl(kon, request)
+    riwayat = muat_riwayat_tl(kon)
+    kon.close()
+    hari = date.today()
+
+    pilihan_kec = sorted({(kunci_kec(r["kec"]), r["kec_tampil"]) for r in semua},
+                         key=lambda x: x[1])
+    pilihan_tahun = sorted({r["tahun"] for r in semua if r["tahun"]})
+    baris = [r for r in semua if (not kec or kunci_kec(r["kec"]) == kec)
+             and (not tahun or r["tahun"] == tahun)]
+
+    kosong = lambda: {k: 0 for k in STATUS_TL}
+    per_tipo, per_desa = {}, {}
+    total = kosong()
+    sudah_dihitung = set()
+    for r in baris:
+        for kode in r["kode"]:
+            st = status_tl(r, kode, riwayat, hari)
+            # yang sudah diserahkan hanya dihitung bila pernah ditindaklanjuti di menu ini
+            if st["kunci"] == "selesai" and not st["surat"]:
+                continue
+            g = per_tipo.setdefault(kode, {"n": 0, "desa": set(), **kosong()})
+            g[st["kunci"]] += 1
+            if st["kunci"] != "selesai":
+                g["n"] += 1
+                g["desa"].add(r["kunci_desa"])
+            if r["id"] not in sudah_dihitung:
+                sudah_dihitung.add(r["id"])
+                total[st["kunci"]] += 1
+            if kode == t:
+                d = per_desa.setdefault(r["kunci_desa"], {
+                    "kunci": r["kunci_desa"], "kec": r["kec_tampil"], "desa": r["desa_tampil"],
+                    "n": 0, "tahun": set(), "kurang": 0, "surat": {}, **kosong()})
+                d[st["kunci"]] += 1
+                if st["kunci"] != "selesai":
+                    d["n"] += 1
+                    d["tahun"].add(r["tahun"] or "?")
+                    d["kurang"] += 1 if r["kurang"] else 0
+                for s in st["surat"]:
+                    d["surat"][s["id"]] = s
+    urutan = [k for k in tl.URUT_TIPOLOGI if k in per_tipo] + sorted(
+        k for k in per_tipo if k not in tl.URUT_TIPOLOGI)
+    desa_list = sorted(per_desa.values(), key=lambda d: (d["kec"], d["desa"]))
+    for d in desa_list:
+        d["tahun"] = sorted(d["tahun"])
+        d["surat_akhir"] = (sorted(d["surat"].values(), key=lambda s: (s["tanggal_surat"] or "", s["id"]))[-1]
+                            if d["surat"] else None)
+    aktif = sum(v for k, v in total.items() if k != "selesai")
+    return templates.TemplateResponse(request, "residu_tl.html", konteks(
+        request, per_tipo=per_tipo, urutan=urutan, info=tl.info_tipologi, t=t,
+        kec=kec, tahun=tahun, pilihan_kec=pilihan_kec, pilihan_tahun=pilihan_tahun,
+        desa_list=desa_list, total=total, aktif=aktif, dokumen=tl.DOKUMEN,
+        status_tl=STATUS_TL))
+
+
+def berkas_desa_tl(kon, request, kode, kunci):
+    """Berkas satu tipologi di satu desa (dalam cakupan akun)."""
+    return [r for r in muat_residu_tl(kon, request)
+            if r["kunci_desa"] == kunci and kode in r["kode"]]
+
+
+def isian_bawaan_tl(kon, kode, kunci, jenis):
+    """Nilai awal borang dokumen: tanggal hari ini, penandatangan Kakan, nama
+    Kasubbag TU terakhir yang pernah diisi, nomor BA pembatalan desa ini."""
+    isian = {"tanggal": hari_ini(), "penandatangan": "kakan", "sebutan": "Desa",
+             "kalimat_batas": "1", "ke": "1", "varian": "b",
+             "kluster": tl.KLUSTER_BAWAAN.get(kode, "K3.1")}
+    for x in kon.execute("SELECT isian FROM tl_surat WHERE isian LIKE '%tu_nama%' "
+                         "ORDER BY id DESC LIMIT 20"):
+        try:
+            lama = json.loads(x["isian"] or "{}")
+        except ValueError:
+            continue
+        if lama.get("tu_nama"):
+            isian["tu_nama"], isian["tu_nip"] = lama["tu_nama"], lama.get("tu_nip", "")
+            break
+    ba = kon.execute("SELECT nomor_surat FROM tl_surat WHERE jenis = 'ba_pembatalan' "
+                     "AND kunci_desa = ? AND tipologi = ? AND status <> 'batal' "
+                     "AND nomor_surat IS NOT NULL ORDER BY id DESC LIMIT 1",
+                     (kunci, kode)).fetchone()
+    if ba:
+        isian["nomor_ba_batal"] = ba["nomor_surat"]
+    sebelum = kon.execute("SELECT COUNT(*) FROM tl_surat WHERE jenis = ? AND kunci_desa = ? "
+                          "AND tipologi = ? AND status <> 'batal'",
+                          (jenis, kunci, kode)).fetchone()[0]
+    if jenis == "pemberitahuan_peserta" and sebelum:
+        isian["ke"] = "2"
+    return isian
+
+
+async def tl_desa(request: Request):
+    if not boleh_tl(request):
+        return tolak_tl(request)
+    qp = request.query_params
+    kode, kunci = qp.get("t") or "", qp.get("d") or ""
+    kon = db.sambung()
+    baris = berkas_desa_tl(kon, request, kode, kunci)
+    if not baris:
+        kon.close()
+        return tolak(request, "Tidak ada berkas tipologi %s di desa ini dalam wilayah kerja "
+                              "akun Anda." % (kode or "-"))
+    info = tl.info_tipologi(kode)
+    dok = list(info["dokumen"])
+    jenis = qp.get("jenis") if qp.get("jenis") in tl.DOKUMEN else dok[0]
+    riwayat = muat_riwayat_tl(kon)
+    hari = date.today()
+    for r in baris:
+        r["st"] = status_tl(r, kode, riwayat, hari)
+    pilih = {int(x) for x in (qp.get("pilih") or "").split(",") if x.isdigit()}
+    for r in baris:
+        r["dipilih"] = (r["id"] in pilih) if pilih else r["st"]["kunci"] not in (
+            "selesai", "batal", "kluster")
+    surat = kon.execute(
+        "SELECT s.*, (SELECT COUNT(*) FROM tl_berkas b WHERE b.surat_id = s.id) AS n "
+        "FROM tl_surat s WHERE s.kunci_desa = ? AND s.tipologi = ? ORDER BY s.id DESC",
+        (kunci, kode)).fetchall()
+    isian = isian_bawaan_tl(kon, kode, kunci, jenis)
+    kon.close()
+    lain = [j for j in tl.DOKUMEN if j not in dok]
+    return templates.TemplateResponse(request, "residu_tl_desa.html", konteks(
+        request, kode=kode, kunci=kunci, info=info, baris=baris, jenis=jenis,
+        dok=dok, lain=lain, dokumen=tl.DOKUMEN, isian=isian, pejabat=tl.PEJABAT,
+        desa=baris[0]["desa_tampil"], kec=baris[0]["kec_tampil"], surat=surat,
+        tahun=sorted({r["tahun"] or "?" for r in baris}), status_tl=STATUS_TL,
+        nomor_bawaan=tl.nomor_bawaan(isian["tanggal"]),
+        nomor_ba_bawaan=tl.nomor_ba_bawaan("…", isian["tanggal"])))
+
+
+async def tl_dokumen(request: Request):
+    """Pratinjau / unduh / unduh-dan-catat dokumen dari borang halaman desa."""
+    if not boleh_tl(request):
+        return tolak_tl(request)
+    form = await request.form()
+    kode, kunci, jenis = form.get("t") or "", form.get("d") or "", form.get("jenis") or ""
+    aksi = form.get("aksi") or "pratinjau"
+    if jenis not in tl.DOKUMEN:
+        return tolak(request, "Jenis dokumen tidak dikenal.")
+    ids = []
+    for x in form.getlist("rid"):
+        if str(x).isdigit() and int(x) not in ids:
+            ids.append(int(x))
+    kon = db.sambung()
+    peta = {r["id"]: r for r in berkas_desa_tl(kon, request, kode, kunci)}
+    pilih = [peta[i] for i in ids if i in peta]
+    if not pilih:
+        kon.close()
+        return tolak(request, "Belum ada berkas yang dipilih (atau berkasnya di luar desa/"
+                              "wilayah kerja ini). Kembali dan centang berkasnya dulu.")
+    isian = nilai_isian_form(form)
+    kurang = {r["id"]: baca_kurang(form.get("kurang_%d" % r["id"])) if
+              ("kurang_%d" % r["id"]) in form else r["kurang"] for r in pilih}
+    desa, kec = pilih[0]["desa_tampil"], pilih[0]["kec_tampil"]
+    ctx = {"desa": desa, "kecamatan": kec, "tipologi": kode, "isian": isian,
+           "berkas": [berkas_dokumen(r, kurang[r["id"]]) for r in pilih]}
+    blok = tl.susun(jenis, ctx)
+    judul = "%s — %s %s" % (tl.DOKUMEN[jenis]["judul"], isian["sebutan"], desa)
+    if aksi == "pratinjau":
+        kon.close()
+        return templates.TemplateResponse(request, "residu_tl_pratinjau.html", konteks(
+            request, halaman=tl.ke_html_halaman(blok, tl.pakai_moto(jenis)),
+            css=tl.CSS_PRATINJAU, judul_dok=judul, kode=kode, desa=desa, kec=kec,
+            jumlah=len(pilih), form_items=[(k, v) for k, v in form.multi_items()
+                                            if k != "aksi"],
+            kembali="/residu/tindak-lanjut/desa?t=%s&d=%s&jenis=%s" % (
+                quote(kode), quote(kunci), jenis)))
+    if aksi == "catat":
+        nomor = isian["nomor_ba"] if jenis.startswith("ba_") else isian["nomor"]
+        p = pengguna(request)
+        cur = kon.execute(
+            "INSERT INTO tl_surat (jenis, tipologi, kunci_desa, kecamatan, desa, nomor_surat, "
+            "tanggal_surat, penandatangan, tanggal_kirim, batas_hari, jadwal_serah, "
+            "jadwal_tempat, isian, dibuat_oleh, dibuat_pada) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (jenis, kode, kunci, kec, desa, nomor or None, isian["tanggal"] or hari_ini(),
+             isian["penandatangan"], isian["tanggal_diterima"] or None,
+             tl.DOKUMEN[jenis]["batas"] or None, isian["jadwal_serah"] or None,
+             isian["jadwal_tempat"] or None, json.dumps(isian, ensure_ascii=False),
+             p["nama"], sekarang()))
+        sid = cur.lastrowid
+        kon.executemany("INSERT INTO tl_berkas (surat_id, residu_id, kekurangan) VALUES (?,?,?)",
+                        [(sid, r["id"], "\n".join(kurang[r["id"]]) or None) for r in pilih])
+        tulis_log(kon, p["nama"], "Buat dokumen tindak lanjut tipologi", None,
+                  "#%d %s %s %s/%s, %d berkas" % (sid, jenis, kode, kec, desa, len(pilih)))
+        kon.commit()
+        kon.close()
+        return RedirectResponse("/residu/tindak-lanjut/surat/%d?baru=1" % sid, status_code=303)
+    kon.close()
+    return jawab_docx(tl.ke_docx(blok, judul, tl.pakai_moto(jenis)),
+                      nama_berkas_tl(jenis, kode, desa, isian["tanggal"]))
+
+
+def muat_surat_tl(kon, request, sid):
+    """(surat, berkas[]) atau (None, None) bila tidak ada / di luar cakupan."""
+    s = kon.execute("SELECT * FROM tl_surat WHERE id = ?", (sid,)).fetchone()
+    if not s:
+        return None, None
+    c = cakupan(request)
+    if c is not None and s["kunci_desa"].split("|")[0] not in c:
+        return None, None
+    peta = {r["id"]: r for r in kon.execute(
+        SQL_TL_DASAR + "WHERE r.id IN (SELECT residu_id FROM tl_berkas WHERE surat_id = ?)",
+        (sid,))}
+    berkas = []
+    for b in kon.execute("SELECT * FROM tl_berkas WHERE surat_id = ? ORDER BY rowid", (sid,)):
+        r = peta.get(b["residu_id"])
+        berkas.append({"b": dict(b), "r": dict(r) if r else None})
+    return dict(s), berkas
+
+
+def blok_surat_tersimpan(s, berkas):
+    try:
+        isian = json.loads(s["isian"] or "{}")
+    except ValueError:
+        isian = {}
+    # nilai yang bisa diubah di halaman surat menimpa isian saat dibuat
+    if s["jenis"].startswith("ba_"):
+        isian["nomor_ba"] = s["nomor_surat"] or ""
+    else:
+        isian["nomor"] = s["nomor_surat"] or ""
+    isian["tanggal"] = s["tanggal_surat"] or isian.get("tanggal", "")
+    isian["tanggal_diterima"] = s["tanggal_kirim"] or ""
+    isian["jadwal_serah"] = s["jadwal_serah"] or ""
+    isian["jadwal_tempat"] = s["jadwal_tempat"] or ""
+    isian["penandatangan"] = s["penandatangan"] or isian.get("penandatangan", "kakan")
+    data = [berkas_dokumen(x["r"], baca_kurang(x["b"]["kekurangan"])) for x in berkas if x["r"]]
+    ctx = {"desa": s["desa"], "kecamatan": s["kecamatan"], "tipologi": s["tipologi"],
+           "isian": isian, "berkas": data}
+    return tl.susun(s["jenis"], ctx)
+
+
+HASIL_TL = [("", "Menunggu"), ("diambil", "Sudah diambil/diserahkan"),
+            ("dilengkapi", "Sudah dilengkapi — siap diserahkan"),
+            ("menolak", "Menolak/tidak bersedia"), ("tidak_hadir", "Tidak datang/tidak ada kabar")]
+
+
+async def tl_surat(request: Request):
+    if not boleh_tl(request):
+        return tolak_tl(request)
+    sid = request.path_params["surat_id"]
+    kon = db.sambung()
+    s, berkas = muat_surat_tl(kon, request, sid)
+    if s is None:
+        kon.close()
+        return tolak(request, "Surat tindak lanjut tidak ditemukan atau di luar wilayah kerja Anda.")
+    if request.method == "POST":
+        form = await request.form()
+        p = pengguna(request)
+        tgl = lambda k: (form.get(k) or "").strip() if tl.ke_tanggal(form.get(k)) else None
+        try:
+            batas = max(0, int(form.get("batas_hari") or 0)) or None
+        except ValueError:
+            batas = s["batas_hari"]
+        status = form.get("status") if form.get("status") in ("aktif", "selesai", "batal") else s["status"]
+        kon.execute(
+            "UPDATE tl_surat SET nomor_surat=?, tanggal_surat=?, penandatangan=?, "
+            "tanggal_kirim=?, batas_hari=?, jadwal_serah=?, jadwal_tempat=?, status=?, "
+            "catatan=?, diubah_oleh=?, diubah_pada=? WHERE id=?",
+            (isi(form, "nomor_surat"), tgl("tanggal_surat") or s["tanggal_surat"],
+             form.get("penandatangan") if form.get("penandatangan") in tl.PEJABAT else s["penandatangan"],
+             tgl("tanggal_kirim"), batas, tgl("jadwal_serah"), isi(form, "jadwal_tempat"),
+             status, isi(form, "catatan"), p["nama"], sekarang(), sid))
+        sah = {h for h, _ in HASIL_TL}
+        for x in berkas:
+            rid = x["b"]["residu_id"]
+            hasil = form.get("hasil_%d" % rid)
+            if hasil is None:
+                continue
+            hasil = hasil if hasil in sah else ""
+            ht = (form.get("htgl_%d" % rid) or "").strip()
+            ht = ht if tl.ke_tanggal(ht) else (hari_ini() if hasil else None)
+            if hasil != (x["b"]["hasil"] or "") or (ht or None) != x["b"]["hasil_tanggal"] \
+                    or isi(form, "hcat_%d" % rid) != x["b"]["hasil_catatan"]:
+                kon.execute("UPDATE tl_berkas SET hasil=?, hasil_tanggal=?, hasil_oleh=?, "
+                            "hasil_catatan=? WHERE surat_id=? AND residu_id=?",
+                            (hasil or None, ht if hasil else None, p["nama"],
+                             isi(form, "hcat_%d" % rid), sid, rid))
+        tulis_log(kon, p["nama"], "Ubah progres tindak lanjut tipologi", None,
+                  "#%d %s %s %s" % (sid, s["jenis"], s["tipologi"], s["desa"]))
+        kon.commit()
+        kon.close()
+        return RedirectResponse("/residu/tindak-lanjut/surat/%d?tersimpan=1" % sid,
+                                status_code=303)
+    riwayat = muat_riwayat_tl(kon)
+    kon.close()
+    hari = date.today()
+    for x in berkas:
+        if x["r"]:
+            x["st"] = status_tl(x["r"], s["tipologi"], riwayat, hari)
+    jatuh = jatuh_tempo(s)
+    mulai = tl.ke_tanggal(s["tanggal_kirim"])
+    persen_waktu = None
+    if jatuh and mulai:
+        lama = max(1, (jatuh - mulai).days)
+        persen_waktu = max(0, min(100, round((hari - mulai).days / lama * 100)))
+    hitung = {h: sum(1 for x in berkas if (x["b"]["hasil"] or "") == h) for h, _ in HASIL_TL}
+    return templates.TemplateResponse(request, "residu_tl_surat.html", konteks(
+        request, s=s, berkas=berkas, dok=tl.DOKUMEN[s["jenis"]], info=tl.info_tipologi(s["tipologi"]),
+        jatuh=jatuh, sisa=(jatuh - hari).days if jatuh else None, persen_waktu=persen_waktu,
+        hasil_tl=HASIL_TL, hitung=hitung, pejabat=tl.PEJABAT, baru=request.query_params.get("baru"),
+        tersimpan=request.query_params.get("tersimpan"),
+        kunci_url=quote(s["kunci_desa"])))
+
+
+async def tl_surat_docx(request: Request):
+    if not boleh_tl(request):
+        return tolak_tl(request)
+    kon = db.sambung()
+    s, berkas = muat_surat_tl(kon, request, request.path_params["surat_id"])
+    kon.close()
+    if s is None:
+        return tolak(request, "Surat tindak lanjut tidak ditemukan atau di luar wilayah kerja Anda.")
+    blok = blok_surat_tersimpan(s, berkas)
+    judul = "%s — %s" % (tl.DOKUMEN[s["jenis"]]["judul"], s["desa"])
+    return jawab_docx(tl.ke_docx(blok, judul, tl.pakai_moto(s["jenis"])),
+                      nama_berkas_tl(s["jenis"], s["tipologi"], s["desa"], s["tanggal_surat"]))
+
+
+async def tl_surat_pratinjau(request: Request):
+    if not boleh_tl(request):
+        return tolak_tl(request)
+    kon = db.sambung()
+    s, berkas = muat_surat_tl(kon, request, request.path_params["surat_id"])
+    kon.close()
+    if s is None:
+        return tolak(request, "Surat tindak lanjut tidak ditemukan atau di luar wilayah kerja Anda.")
+    blok = blok_surat_tersimpan(s, berkas)
+    return templates.TemplateResponse(request, "residu_tl_pratinjau.html", konteks(
+        request, halaman=tl.ke_html_halaman(blok, tl.pakai_moto(s["jenis"])),
+        css=tl.CSS_PRATINJAU, judul_dok=tl.DOKUMEN[s["jenis"]]["judul"], kode=s["tipologi"],
+        desa=s["desa"], kec=s["kecamatan"], jumlah=len(berkas), form_items=None,
+        unduh="/residu/tindak-lanjut/surat/%d.docx" % s["id"],
+        kembali="/residu/tindak-lanjut/surat/%d" % s["id"]))
+
+
+async def tl_progres(request: Request):
+    if not boleh_tl(request):
+        return tolak_tl(request)
+    kec = request.query_params.get("kec") or ""
+    kon = db.sambung()
+    semua = muat_residu_tl(kon, request)
+    riwayat = muat_riwayat_tl(kon)
+    c = cakupan(request)
+    surat = [dict(s) for s in kon.execute(
+        "SELECT s.*, (SELECT COUNT(*) FROM tl_berkas b WHERE b.surat_id = s.id) AS n, "
+        "(SELECT COUNT(*) FROM tl_berkas b WHERE b.surat_id = s.id AND b.hasil = 'diambil') AS n_ambil, "
+        "(SELECT COUNT(*) FROM tl_berkas b WHERE b.surat_id = s.id AND b.hasil = 'dilengkapi') AS n_lengkap, "
+        "(SELECT COUNT(*) FROM tl_berkas b WHERE b.surat_id = s.id AND b.hasil = 'menolak') AS n_tolak "
+        "FROM tl_surat s WHERE s.status <> 'batal' ORDER BY s.id DESC")]
+    kon.close()
+    hari = date.today()
+    pilihan_kec = sorted({(kunci_kec(r["kec"]), r["kec_tampil"]) for r in semua},
+                         key=lambda x: x[1])
+    surat = [s for s in surat if (c is None or s["kunci_desa"].split("|")[0] in c)
+             and (not kec or s["kunci_desa"].split("|")[0] == kec)]
+    for s in surat:
+        s["jatuh"] = jatuh_tempo(s)
+        s["sisa"] = (s["jatuh"] - hari).days if s["jatuh"] else None
+        mulai = tl.ke_tanggal(s["tanggal_kirim"])
+        s["persen"] = (max(0, min(100, round((hari - mulai).days / max(1, (s["jatuh"] - mulai).days) * 100)))
+                       if s["jatuh"] and mulai else None)
+        s["judul"] = tl.DOKUMEN.get(s["jenis"], {}).get("judul", s["jenis"])
+        s["berwaktu"] = s["jenis"] in tl.DOKUMEN_BERWAKTU
+    berwaktu = [s for s in surat if s["berwaktu"] and s["status"] == "aktif"]
+    draf = [s for s in berwaktu if not s["tanggal_kirim"]]
+    berjalan = sorted([s for s in berwaktu if s["jatuh"]], key=lambda s: s["jatuh"])
+    jadwal = sorted([s for s in surat if s["jadwal_serah"]], key=lambda s: s["jadwal_serah"])
+    jadwal_datang = [s for s in jadwal if s["jadwal_serah"] >= hari.isoformat()]
+    jadwal_lewat = [s for s in jadwal if s["jadwal_serah"] < hari.isoformat()][-10:]
+
+    rekom, siap = {}, {}
+    hitung = {k: 0 for k in STATUS_TL}
+    for r in semua:
+        if kec and kunci_kec(r["kec"]) != kec:
+            continue
+        for kode in r["kode"]:
+            st = status_tl(r, kode, riwayat, hari)
+            if not st["surat"]:
+                continue
+            hitung[st["kunci"]] += 1
+            if st["kunci"] in ("rekom", "siap"):
+                tujuan = rekom if st["kunci"] == "rekom" else siap
+                g = tujuan.setdefault((r["kunci_desa"], kode), {
+                    "kunci": r["kunci_desa"], "kode": kode, "kec": r["kec_tampil"],
+                    "desa": r["desa_tampil"], "berkas": []})
+                g["berkas"].append({"r": r, "st": st})
+    urut = lambda d: sorted(d.values(), key=lambda g: (g["kec"], g["desa"], g["kode"]))
+    return templates.TemplateResponse(request, "residu_tl_progres.html", konteks(
+        request, surat=surat, draf=draf, berjalan=berjalan, jadwal_datang=jadwal_datang,
+        jadwal_lewat=jadwal_lewat, rekom=urut(rekom), siap=urut(siap), hitung=hitung,
+        pilihan_kec=pilihan_kec, kec=kec, hari=hari, status_tl=STATUS_TL,
+        tgl=tl.tgl_id, hari_tgl=tl.hari_tgl_id))
+
+
+async def simpan_akses_tl(request: Request):
+    """Beri/cabut akses menu Tindak Lanjut Tipologi; hanya auth.PENGATUR_TL."""
+    if not pengatur_tl(request):
+        return tolak(request, "Akses menu Tindak Lanjut Tipologi hanya bisa diatur oleh akun %s."
+                     % auth.PENGATUR_TL)
+    form = await request.form()
+    try:
+        pid = int(form.get("id") or 0)
+    except ValueError:
+        pid = 0
+    nilai = 1 if form.get("nilai") == "1" else 0
+    kon = db.sambung()
+    r = kon.execute("SELECT nama, username FROM petugas WHERE id = ?", (pid,)).fetchone()
+    if r:
+        kon.execute("UPDATE petugas SET akses_tindak_lanjut = ? WHERE id = ?", (nilai, pid))
+        tulis_log(kon, petugas_aktif(request), "Ubah akses Tindak Lanjut Tipologi", None,
+                  "%s -> %s" % (r["username"] or r["nama"], "dibuka" if nilai else "ditutup"))
+        kon.commit()
+    kon.close()
+    return RedirectResponse("/pengguna#akses-tl", status_code=303)
+
+
 class WajibMasuk(BaseHTTPMiddleware):
     """Semua halaman butuh sesi yang sah, kecuali daftar BEBAS."""
 
@@ -5126,7 +5778,8 @@ class WajibMasuk(BaseHTTPMiddleware):
         if uid:
             kon = db.sambung()
             r = kon.execute(
-                "SELECT id, nama, username, peran, aktif FROM petugas WHERE id = ?",
+                "SELECT id, nama, username, peran, aktif, akses_tindak_lanjut "
+                "FROM petugas WHERE id = ?",
                 (uid,)).fetchone()
             kon.close()
             if r and r["aktif"] == 1:
@@ -5164,6 +5817,7 @@ rute = [
     Route("/ganti-sandi", ganti_sandi, methods=["GET", "POST"]),
     Route("/pengguna", daftar_pengguna),
     Route("/pengguna/simpan", simpan_pengguna, methods=["POST"]),
+    Route("/pengguna/akses-tl", simpan_akses_tl, methods=["POST"]),
     Route("/rekap", rekap),
     Route("/rekap.csv", rekap_csv),
     Route("/rekap/kkp", simpan_kkp, methods=["POST"]),
@@ -5189,6 +5843,13 @@ rute = [
     Route("/residu/tipologi/rekap.csv", rekap_tipologi_csv),
     Route("/residu/tipologi/rekap.pdf", rekap_tipologi_pdf),
     Route("/residu/tipologi/rekap.xlsx", rekap_tipologi_xlsx),
+    Route("/residu/tindak-lanjut", tl_beranda),
+    Route("/residu/tindak-lanjut/desa", tl_desa),
+    Route("/residu/tindak-lanjut/dokumen", tl_dokumen, methods=["POST"]),
+    Route("/residu/tindak-lanjut/progres", tl_progres),
+    Route("/residu/tindak-lanjut/surat/{surat_id:int}.docx", tl_surat_docx),
+    Route("/residu/tindak-lanjut/surat/{surat_id:int}/pratinjau", tl_surat_pratinjau),
+    Route("/residu/tindak-lanjut/surat/{surat_id:int}", tl_surat, methods=["GET", "POST"]),
     Route("/residu/catatan", halaman_catatan),
     Route("/residu/catatan/simpan", simpan_catatan_baku, methods=["POST"]),
     Route("/residu/cocokkan", cocokkan_residu, methods=["POST"]),

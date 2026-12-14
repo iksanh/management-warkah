@@ -81,7 +81,9 @@
       <thead>
         <tr>
           <th>Nama</th><th>Nama pengguna</th><th>Peran</th><th>Status</th>
-          <th class="angka">Desa ditugaskan</th><th>Terakhir masuk</th><th>Tindakan</th>
+          <th class="angka">Desa ditugaskan</th>
+          <th id="akses-tl" title="Akses menu Tindak Lanjut Tipologi (Residu PTSL)">Tindak Lanjut Tipologi</th>
+          <th>Terakhir masuk</th><th>Tindakan</th>
         </tr>
       </thead>
       <tbody>
@@ -114,6 +116,25 @@
             {% endif %}
           </td>
           <td class="angka">{{ r.desa | angka }}</td>
+          <td class="nowrap">
+            {% set tl_tetap = r.peran == 'Admin' and (r.username or '') | lower == 'vivi' %}
+            {% if tl_tetap %}
+              <span class="tanda hijau" title="Pengatur akses menu ini; selalu bisa membuka">Selalu</span>
+            {% elif pengatur_tl %}
+              <form method="post" action="/pengguna/akses-tl" style="display:inline">
+                <input type="hidden" name="id" value="{{ r.id }}">
+                <input type="hidden" name="nilai" value="{{ '0' if r.akses_tindak_lanjut else '1' }}">
+                <label class="tlt-saklar" title="{{ 'Klik untuk menutup akses' if r.akses_tindak_lanjut else 'Klik untuk membuka akses' }}">
+                  <input type="checkbox" {{ 'checked' if r.akses_tindak_lanjut }} onchange="this.form.submit()">
+                  <span>{{ 'Dibuka' if r.akses_tindak_lanjut else 'Tidak' }}</span>
+                </label>
+              </form>
+            {% elif r.akses_tindak_lanjut %}
+              <span class="tanda hijau">Dibuka</span>
+            {% else %}
+              <span class="tanda abu">Tidak</span>
+            {% endif %}
+          </td>
           <td class="kecil redup">{{ r.terakhir_masuk or 'belum pernah' }}</td>
           <td class="nowrap">
             <button type="button" class="tombol kecil kedua buka-ubah"
@@ -139,7 +160,7 @@
 
         {# borang ubah data: nama lengkap, nama pengguna, dan peran sekaligus #}
         <tr class="baris-ubah" id="ubah-{{ r.id }}" {{ 'hidden' if buka != r.id | string }}>
-          <td colspan="7">
+          <td colspan="8">
             <form method="post" action="/pengguna/simpan">
               <input type="hidden" name="aksi" value="ubah">
               <input type="hidden" name="id" value="{{ r.id }}">
@@ -246,6 +267,12 @@ document.querySelectorAll('.baris-ubah:not([hidden])').forEach(function (baris) 
   diturunkan perannya. Nama lengkap dipakai sebagai penanda di seluruh catatan kerja,
   jadi mengubahnya lewat <em>Ubah data</em> sekaligus memperbarui catatan lama supaya
   rekap per petugas tidak terpecah menjadi dua orang.
+</p>
+<p class="kecil redup">
+  Kolom <strong>Tindak Lanjut Tipologi</strong>: akun yang dicentang melihat menu
+  <em>Tindak lanjut tipologi</em> di Residu PTSL (menyusun surat/berita acara dan memantau
+  progresnya). Hanya akun <span class="mono">vivi</span> yang bisa mengubah centangnya;
+  akun wilayah tetap hanya melihat berkas di kecamatan wilayahnya.
 </p>
 
 {% endblock %}

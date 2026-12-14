@@ -27,6 +27,11 @@ PERAN = ["Petugas", "Petugas Residu", *WILAYAH_TIM, "Admin"]
 # peran yang hanya boleh membuka menu Residu PTSL; menu lain ditolak
 PERAN_RESIDU_SAJA = {"Petugas Residu", *WILAYAH_TIM}
 
+# Satu-satunya akun (Admin) yang boleh memberi/mencabut akses menu Tindak
+# Lanjut Tipologi di halaman Pengguna -- admin lain tidak bisa. Akun ini
+# sendiri selalu bisa membuka menunya.
+PENGATUR_TL = "vivi"
+
 
 def buat_sandi(sandi: str) -> str:
     """Ubah sandi polos menjadi simpanan berformat algoritma$iterasi$garam$hash."""
