@@ -87,21 +87,18 @@
     <div class="gulir">
       <table class="tlt-tabel">
         <thead><tr><th><input type="checkbox" id="tlt-semua" title="Pilih semua"></th>
-          <th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang hak</th><th>Tipologi</th><th>Progres</th>
+          <th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang hak</th><th>Tipologi &amp; progres</th>
           {% if j %}<th>Hasil</th><th>Penerima</th>{% endif %}</tr></thead>
         <tbody>
         {% for x in berkas %}
-          <tr class="{{ 'tlt-selesai' if x.sudah_diserahkan }}">
-            <td><input type="checkbox" name="rid" value="{{ x.id }}" class="tlt-pilih" {{ 'checked' if x.dipilih }}></td>
+          <tr class="{{ 'tlt-selesai' if x.semua_diserahkan }}">
+            <td><input type="checkbox" name="rid" value="{{ x.ids_teks }}" class="tlt-pilih" {{ 'checked' if x.dipilih }}></td>
             <td class="mono nowrap">{{ x.nomor_berkas or '—' }}</td>
             <td>{{ x.tahun or '—' }}</td>
             <td class="mono kecil nowrap">{{ x.nomor_hak or x.nomor_hak_asli or '—' }}</td>
             <td>{{ x.nama_pemegang or x.pemilik_akhir or '—' }}</td>
-            <td class="nowrap">{{ x.kode | join(', ') }}</td>
-            <td>{% if x.sudah_diserahkan %}<span class="tanda hijau">Sudah diserahkan</span>
-                  <div class="kecil redup">{{ x.tanggal_serah | tanggal if x.tanggal_serah }}{{ (' · ' ~ x.petugas) if x.petugas }}</div>
-                {% elif x.st %}<span class="tanda {{ x.st.warna }}">{{ x.st.label }}</span>
-                  {% if x.st.ket %}<div class="kecil redup">{{ x.st.ket }}</div>{% endif %}{% endif %}</td>
+            <td>{% for k, s in x.progres %}<div class="tlt-prog"><span class="mono kecil">{{ k }}</span> <span class="tanda {{ s.warna }}">{{ s.label }}</span>{% if s.ket %} <span class="kecil redup">{{ s.ket }}</span>{% endif %}</div>{% endfor %}
+                {% if x.ganda > 1 %}<div class="kecil redup">tercatat {{ x.ganda }} baris di Daftar residu</div>{% endif %}</td>
             {% if j %}
             <td><select name="hasil_{{ x.id }}">
               {% for k, lab in hasil_serah %}<option value="{{ k }}" {{ 'selected' if (x.anggota and (x.anggota.hasil or '') == k) }}>{{ lab }}</option>{% endfor %}
@@ -110,7 +107,7 @@
             {% endif %}
           </tr>
         {% else %}
-          <tr><td colspan="9" class="kosong">Tidak ada berkas bertipologi di desa ini.</td></tr>
+          <tr><td colspan="8" class="kosong">Tidak ada berkas bertipologi di desa ini.</td></tr>
         {% endfor %}
         </tbody>
       </table>

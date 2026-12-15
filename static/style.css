@@ -2297,6 +2297,7 @@ details.kartu-lipat[open] > summary { margin-bottom: 12px; }
   flex-wrap: wrap; padding: 14px 16px 6px; }
 .tlt-kepala h2 { margin: 0; }
 .tlt-tabel td { vertical-align: top; }
+.tlt-prog { white-space: nowrap; margin-bottom: 3px; }
 .tlt-kurang { width: 100%; min-width: 240px; font-size: 13px; line-height: 1.35; resize: vertical; }
 .tlt-selesai td { opacity: .6; }
 .tlt-batal td { opacity: .5; text-decoration: line-through; }

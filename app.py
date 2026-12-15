@@ -5868,17 +5868,65 @@ def serahkan_residu(kon, j, rid, penerima, siapa):
     return True
 
 
-def berkas_jadwal_tl(semua, kunci, anggota, riwayat, jadwal, hari):
-    """Berkas bertipologi satu desa untuk halaman jadwal; anggota: residu_id -> baris tl_jadwal_berkas."""
+def kunci_berkas_tl(r):
+    """Satu sertipikat bisa tercatat di beberapa baris residu (mis. satu baris per
+    tipologi); kunci ini menyatukannya: desa + nomor berkas + tahun."""
+    nb, th = (r["nomor_berkas"] or "").strip(), (r["tahun"] or "").strip()
+    if "/" in nb:
+        nb, _, th2 = nb.partition("/")
+        th = th2.strip() or th
+    nb = nb.strip().lstrip("0")
+    return (r["kunci_desa"], nb, th) if nb else ("#", r["id"])
+
+
+def satukan_berkas_tl(baris, riwayat, hari, jadwal=None):
+    """Baris residu -> satu entri per berkas: data baris wakil (yang belum
+    diserahkan bila ada), semua id barisnya, gabungan tipologi, dan progres
+    per tipologi."""
+    grup = {}
+    for r in baris:
+        grup.setdefault(kunci_berkas_tl(r), []).append(r)
     out = []
-    for r in semua:
-        if r["kunci_desa"] != kunci:
-            continue
-        x = dict(r)
-        x["anggota"] = anggota.get(r["id"])
-        x["st"] = status_tl(r, r["kode"][0], riwayat, hari, jadwal) if r["kode"] else None
+    for rs in grup.values():
+        wakil = next((r for r in rs if not r["sudah_diserahkan"]), rs[0])
+        rs = [wakil] + [r for r in rs if r is not wakil]
+        kode, progres = [], []
+        for r in rs:
+            for k in r["kode"]:
+                if k not in kode:
+                    kode.append(k)
+                    progres.append((k, status_tl(r, k, riwayat, hari, jadwal)))
+        x = dict(wakil)
+        x.update(ids=[r["id"] for r in rs], ids_teks=",".join(str(r["id"]) for r in rs),
+                 kode=kode, progres=progres, ganda=len(rs),
+                 semua_diserahkan=all(r["sudah_diserahkan"] for r in rs),
+                 st=progres[0][1] if progres else None)
         out.append(x)
-    out.sort(key=lambda x: (not x["anggota"], bool(x["sudah_diserahkan"]), x["tahun"] or "",
+    return out
+
+
+def id_dari_form(form, sah):
+    """Kelompok id residu dari kotak centang (nilai satu kotak: "12,13,14")."""
+    hasil, sudah = [], set()
+    for v in form.getlist("rid"):
+        ids = []
+        for p in str(v).split(","):
+            p = p.strip()
+            if p.isdigit() and int(p) in sah and int(p) not in sudah:
+                ids.append(int(p))
+                sudah.add(int(p))
+        if ids:
+            hasil.append(ids)
+    return hasil
+
+
+def berkas_jadwal_tl(semua, kunci, anggota, riwayat, jadwal, hari):
+    """Berkas bertipologi satu desa (satu baris per berkas) untuk halaman jadwal;
+    anggota: residu_id -> baris tl_jadwal_berkas."""
+    out = satukan_berkas_tl([r for r in semua if r["kunci_desa"] == kunci], riwayat, hari, jadwal)
+    for x in out:
+        x["anggota"] = next((anggota[i] for i in x["ids"] if i in anggota), None)
+    out.sort(key=lambda x: (not x["anggota"], x["semua_diserahkan"], x["tahun"] or "",
                             x["nomor_berkas"] or ""))
     return out
 
@@ -5909,15 +5957,13 @@ async def tl_jadwal_baru(request: Request):
              sekarang()))
         jid = cur.lastrowid
         ids = {r["id"] for r in baris}
-        pilih = []
-        for x in form.getlist("rid"):
-            if str(x).isdigit() and int(x) in ids and int(x) not in pilih:
-                pilih.append(int(x))
+        grup = id_dari_form(form, ids)
+        pilih = [i for g in grup for i in g]
         kon.executemany("INSERT INTO tl_jadwal_berkas (jadwal_id, residu_id) VALUES (?,?)",
                         [(jid, rid) for rid in pilih])
         tulis_log(kon, p["nama"], "Buat jadwal penyerahan (tindak lanjut tipologi)", None,
                   "#%d %s/%s %s, %d berkas" % (jid, baris[0]["kec_tampil"],
-                                               baris[0]["desa_tampil"], v["tanggal"], len(pilih)))
+                                               baris[0]["desa_tampil"], v["tanggal"], len(grup)))
         kon.commit()
         kon.close()
         return RedirectResponse("/residu/tindak-lanjut/jadwal/%d?baru=1" % jid, status_code=303)
@@ -5930,8 +5976,8 @@ async def tl_jadwal_baru(request: Request):
     hari = date.today()
     berkas = berkas_jadwal_tl(semua, kunci, {}, riwayat, jadwal, hari) if kunci else []
     for x in berkas:
-        x["dipilih"] = x["id"] in pilih if pilih else (
-            not x["sudah_diserahkan"] and x["st"] and x["st"]["kunci"] == "siap")
+        x["dipilih"] = any(i in pilih for i in x["ids"]) if pilih else (
+            not x["semua_diserahkan"] and any(s["kunci"] == "siap" for _, s in x["progres"]))
     return templates.TemplateResponse(request, "residu_tl_jadwal.html", konteks(
         request, j=None, kunci=kunci, berkas=berkas, desa_pilihan=desa_pilihan_tl(semua),
         petugas=petugas, admin=is_admin(request), hasil_serah=HASIL_SERAH,
@@ -5974,7 +6020,8 @@ async def tl_jadwal(request: Request):
              v["catatan"], p["nama"], sekarang(), jid))
         j.update(v)
         ids = {r["id"] for r in semua if r["kunci_desa"] == j["kunci_desa"]}
-        pilih = {int(x) for x in form.getlist("rid") if str(x).isdigit() and int(x) in ids}
+        grup = id_dari_form(form, ids)
+        pilih = {i for g in grup for i in g}
         lama = {x["residu_id"] for x in kon.execute(
             "SELECT residu_id FROM tl_jadwal_berkas WHERE jadwal_id = ?", (jid,))}
         for rid in lama - pilih:
@@ -5982,18 +6029,22 @@ async def tl_jadwal(request: Request):
                         (jid, rid))
         sah = dict(HASIL_SERAH)
         serah = 0
-        for rid in sorted(pilih):
-            hasil = form.get("hasil_%d" % rid) if form.get("hasil_%d" % rid) in sah else ""
-            penerima = isi(form, "penerima_%d" % rid)
-            kon.execute("INSERT INTO tl_jadwal_berkas (jadwal_id, residu_id, hasil, penerima) "
-                        "VALUES (?,?,?,?) ON CONFLICT (jadwal_id, residu_id) DO UPDATE SET "
-                        "hasil = excluded.hasil, penerima = excluded.penerima",
-                        (jid, rid, hasil or None, penerima))
-            if hasil == "diserahkan" and serahkan_residu(kon, j, rid, penerima, p["nama"]):
-                serah += 1
+        for g in grup:
+            # satu berkas = satu sertipikat: semua baris residunya ikut hasil yang sama
+            hasil = form.get("hasil_%d" % g[0]) if form.get("hasil_%d" % g[0]) in sah else ""
+            penerima = isi(form, "penerima_%d" % g[0])
+            berubah = False
+            for rid in g:
+                kon.execute("INSERT INTO tl_jadwal_berkas (jadwal_id, residu_id, hasil, penerima) "
+                            "VALUES (?,?,?,?) ON CONFLICT (jadwal_id, residu_id) DO UPDATE SET "
+                            "hasil = excluded.hasil, penerima = excluded.penerima",
+                            (jid, rid, hasil or None, penerima))
+                if hasil == "diserahkan" and serahkan_residu(kon, j, rid, penerima, p["nama"]):
+                    berubah = True
+            serah += berubah
         tulis_log(kon, p["nama"], "Ubah jadwal penyerahan (tindak lanjut tipologi)", None,
                   "#%d %s %s, %d berkas, %d baru diserahkan" % (
-                      jid, j["desa"], v["tanggal"], len(pilih), serah))
+                      jid, j["desa"], v["tanggal"], len(grup), serah))
         kon.commit()
         kon.close()
         return RedirectResponse("/residu/tindak-lanjut/jadwal/%d?tersimpan=%d" % (jid, serah),
@@ -6033,7 +6084,9 @@ def cocokkan_unggahan(semua, info):
     for r in semua:
         alasan = []
         h = tl.norm_hak(r["nomor_hak"] or r["nomor_hak_asli"] or "")
-        if h.count(".") >= 3 and h in info["hak"]:
+        hd = re.sub(r"\D", "", r["nomor_hak"] or r["nomor_hak_asli"] or "")
+        if (h.count(".") >= 3 and h in info["hak"]) or (
+                len(hd) >= 10 and hd in info.get("hak_digit", ())):
             alasan.append("nomor hak")
         nb, th = (r["nomor_berkas"] or "").strip(), (r["tahun"] or "").strip()
         if "/" in nb:
@@ -6127,22 +6180,26 @@ async def tl_unggah(request: Request):
     info = tl.baca_surat((u["teks"] or "") + "\n" + tambahan)
     cocok = cocokkan_unggahan(semua, info)
     kunci_manual = form.get("d") or ""
-    sudah = {x["r"]["id"] for x in cocok}
-    manual = [r for r in semua if r["kunci_desa"] == kunci_manual and r["id"] not in sudah]
+    alasan = {x["r"]["id"]: x["alasan"] for x in cocok}
+    kunci_cocok = {kunci_berkas_tl(x["r"]) for x in cocok}
+    baris = [r for r in semua if kunci_berkas_tl(r) in kunci_cocok or r["kunci_desa"] == kunci_manual]
     riwayat, jadwal = muat_riwayat_tl(kon), muat_jadwal_tl(kon)
     kon.close()
-    hari = date.today()
-    grup = {}
-    for x in cocok + [{"r": r, "alasan": []} for r in manual]:
-        r = x["r"]
-        x["st"] = status_tl(r, r["kode"][0], riwayat, hari, jadwal) if r["kode"] else None
-        x["dipilih"] = bool(x["alasan"]) and not r["sudah_diserahkan"]
-        grup.setdefault(r["kunci_desa"], {"desa": r["desa_tampil"], "kec": r["kec_tampil"],
-                                          "berkas": []})["berkas"].append(x)
     jenis = form.get("jenis") if form.get("jenis") in dict(jenis_unggah_pilihan()) else info["jenis"]
+    grup, jumlah_cocok = {}, 0
+    for x in satukan_berkas_tl(baris, riwayat, date.today(), jadwal):
+        x["alasan"] = sorted({a for i in x["ids"] for a in alasan.get(i, [])})
+        jumlah_cocok += bool(x["alasan"])
+        # surat yang diunggah adalah fakta: semua berkas yang tertulis ikut dicentang;
+        # hanya untuk bukti penyerahan, berkas yang sudah tercatat diserahkan dilewati
+        x["dipilih"] = bool(x["alasan"]) and not (jenis == "penyerahan" and x["semua_diserahkan"])
+        grup.setdefault(x["kunci_desa"], {"desa": x["desa_tampil"], "kec": x["kec_tampil"],
+                                          "berkas": []})["berkas"].append(x)
+    for g in grup.values():
+        g["berkas"].sort(key=lambda x: (not x["alasan"], x["tahun"] or "", x["nomor_berkas"] or ""))
     return templates.TemplateResponse(request, "residu_tl_unggah.html", konteks(
         request, u=dict(u), info=info, grup=sorted(grup.values(), key=lambda g: (g["kec"], g["desa"])),
-        jumlah_cocok=len(cocok), jenis=jenis, tambahan=tambahan, kunci_manual=kunci_manual,
+        jumlah_cocok=jumlah_cocok, jenis=jenis, tambahan=tambahan, kunci_manual=kunci_manual,
         terbaca=bool((u["teks"] or "").strip()), **dasar))
 
 
@@ -6162,10 +6219,7 @@ async def tl_unggah_simpan(request: Request):
         kon.close()
         return tolak(request, "Berkas unggahan tidak ditemukan.")
     semua = {r["id"]: r for r in muat_residu_tl(kon, request)}
-    pilih = []
-    for x in form.getlist("rid"):
-        if str(x).isdigit() and int(x) in semua and semua[int(x)] not in pilih:
-            pilih.append(semua[int(x)])
+    pilih = [[semua[i] for i in g] for g in id_dari_form(form, set(semua))]  # per berkas
     if not pilih:
         kon.close()
         return tolak(request, "Belum ada berkas yang dicentang. Kembali dan pilih berkasnya.")
@@ -6173,15 +6227,16 @@ async def tl_unggah_simpan(request: Request):
     tgl = (form.get("tanggal") or "").strip()
     tgl = tgl if tl.ke_tanggal(tgl) else hari_ini()
     per_desa = {}
-    for r in pilih:
-        per_desa.setdefault(r["kunci_desa"], []).append(r)
+    for g in pilih:
+        per_desa.setdefault(g[0]["kunci_desa"], []).append(g)
     tujuan = []
     if jenis == "penyerahan":
         # mencatat penyerahan yang sudah terjadi: tanggal mundur dibolehkan
         petugas = isi(form, "petugas") if is_admin(request) else (petugas_aktif(request) or None)
         jam = (form.get("jam") or "").strip()
         jam = jam if re.fullmatch(r"\d{1,2}:\d{2}", jam) else None
-        for kunci, baris in per_desa.items():
+        for kunci, grup in per_desa.items():
+            baris = [r for g in grup for r in g]
             j = {"tanggal": tgl, "petugas": petugas}
             j["id"] = kon.execute(
                 "INSERT INTO tl_jadwal (kunci_desa, kecamatan, desa, tanggal, jam, tempat, petugas, "
@@ -6200,10 +6255,13 @@ async def tl_unggah_simpan(request: Request):
         terima = (form.get("tanggal_diterima") or "").strip()
         terima = terima if tl.ke_tanggal(terima) else None
         nomor = isi(form, "nomor")
-        for kunci, baris in per_desa.items():
+        for kunci, grup in per_desa.items():
             per_kode = {}
-            for r in baris:
-                per_kode.setdefault(tipologi_untuk_jenis(r, jenis), []).append(r)
+            for g in grup:
+                kode = []
+                for r in g:
+                    kode += [k for k in r["kode"] if k not in kode]
+                per_kode.setdefault(tipologi_untuk_jenis({"kode": kode}, jenis), []).extend(g)
             for kode, rs in per_kode.items():
                 isian = {"sumber": "unggah", "tanggal": tgl, "nomor": nomor or ""}
                 sid = kon.execute(

@@ -1674,8 +1674,8 @@ def baca_surat(teks):
     """Jenis tebakan, nomor, tanggal (ISO), nomor hak, dan (nomor berkas, tahun)."""
     teks = teks or ""
     hasil = {"jenis": tebak_jenis(teks), "nomor": "", "tanggal": "", "hak": set(),
-             "berkas": set()}
-    m = re.search(r"Nomor\s*:[ \t]*([^\n]+)", teks, re.I)
+             "hak_digit": set(), "berkas": set()}
+    m = re.search(r"Nomor\s*:\s*([^\n]+)", teks, re.I)
     if m:
         nomor = re.split(r"%s|\t" % re.escape(TEMPAT), m.group(1))[0]
         hasil["nomor"] = nomor.strip(" .:")[:80]
@@ -1688,6 +1688,7 @@ def baca_surat(teks):
             pass
     for m in re.finditer(r"\b\d{2}\s?\.\s?\d{2}(?:\s?\.\s?\d+)+", teks):
         hasil["hak"].add(norm_hak(m.group(0)))
+        hasil["hak_digit"].add(re.sub(r"\D", "", m.group(0)))
     for m in re.finditer(r"\b(\d{1,6})\s*/\s*(20[0-4]\d)\b", teks):
         hasil["berkas"].add((m.group(1).lstrip("0") or "0", m.group(2)))
     return hasil
