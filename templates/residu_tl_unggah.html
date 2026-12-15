@@ -34,7 +34,9 @@
     <p class="kecil" style="margin:0">Terbaca: jenis <strong>{{ dict(jenis_pilihan).get(info.jenis, 'tidak dikenali') }}</strong>
       {% if info.nomor %}· nomor <span class="mono">{{ info.nomor }}</span>{% endif %}
       {% if info.tanggal %}· tanggal {{ info.tanggal | tanggal }}{% endif %}
-      · {{ jumlah_cocok }} berkas cocok dari {{ info.berkas | length }} nomor berkas dan {{ info.hak | length }} nomor hak yang tertulis.</p>
+      · <strong>{{ jumlah_cocok }}</strong> dari {{ info.berkas | length }} berkas yang tertulis di surat ditemukan.</p>
+    <p class="kecil redup" style="margin:6px 0 0">Satu baris = satu berkas. Bila berkas tercatat beberapa kali di Daftar residu
+      (mis. sekali per tipologi), semua barisnya ikut tercatat dan tipologi yang sesuai jenis surat dipilih otomatis.</p>
   {% else %}
     <div class="pesan awas" style="margin-bottom:0">Tulisan di berkas ini tidak terbaca mesin (mis. hasil pindai).
       Pilih desanya atau ketik nomor berkas/tahun di bawah, lalu klik <em>Cari berkas</em>.</div>
@@ -113,18 +115,17 @@
     <h2 style="padding:14px 16px 0">Desa {{ g.desa }} <span class="redup" style="font-weight:400">— Kec. {{ g.kec }}</span></h2>
     <div class="gulir">
       <table class="tlt-tabel">
-        <thead><tr><th></th><th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang hak</th><th>Tipologi</th><th>Progres</th><th>Cocok lewat</th></tr></thead>
+        <thead><tr><th></th><th>Nomor berkas</th><th>Tahun</th><th>Nomor hak</th><th>Pemegang hak</th><th>Tipologi &amp; progres</th><th>Cocok lewat</th></tr></thead>
         <tbody>
         {% for x in g.berkas %}
-          <tr class="{{ 'tlt-selesai' if x.r.sudah_diserahkan }}">
-            <td><input type="checkbox" name="rid" value="{{ x.r.id }}" {{ 'checked' if x.dipilih }}></td>
-            <td class="mono nowrap">{{ x.r.nomor_berkas or '—' }}</td>
-            <td>{{ x.r.tahun or '—' }}</td>
-            <td class="mono kecil nowrap">{{ x.r.nomor_hak or x.r.nomor_hak_asli or '—' }}</td>
-            <td>{{ x.r.nama_pemegang or x.r.pemilik_akhir or '—' }}</td>
-            <td class="nowrap">{{ x.r.kode | join(', ') }}</td>
-            <td>{% if x.r.sudah_diserahkan %}<span class="tanda hijau">Sudah diserahkan</span>
-                {% elif x.st %}<span class="tanda {{ x.st.warna }}">{{ x.st.label }}</span>{% endif %}</td>
+          <tr class="{{ 'tlt-selesai' if x.semua_diserahkan }}">
+            <td><input type="checkbox" name="rid" value="{{ x.ids_teks }}" {{ 'checked' if x.dipilih }}></td>
+            <td class="mono nowrap">{{ x.nomor_berkas or '—' }}</td>
+            <td>{{ x.tahun or '—' }}</td>
+            <td class="mono kecil nowrap">{{ x.nomor_hak or x.nomor_hak_asli or '—' }}</td>
+            <td>{{ x.nama_pemegang or x.pemilik_akhir or '—' }}</td>
+            <td>{% for k, s in x.progres %}<div class="tlt-prog"><span class="mono kecil">{{ k }}</span> <span class="tanda {{ s.warna }}">{{ s.label }}</span>{% if s.ket %} <span class="kecil redup">{{ s.ket }}</span>{% endif %}</div>{% endfor %}
+                {% if x.ganda > 1 %}<div class="kecil redup">tercatat {{ x.ganda }} baris di Daftar residu</div>{% endif %}</td>
             <td class="kecil">{{ x.alasan | join(', ') if x.alasan else '— (pilih manual)' }}</td>
           </tr>
         {% endfor %}
