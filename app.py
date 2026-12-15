@@ -2105,6 +2105,24 @@ def kunci_gabung(r):
     return (str(desa), th, nb, nama)
 
 
+def tipologi_gabung(urut):
+    """Tipologi hasil gabungan dari baris yang terurut terbaru dahulu.
+
+    Dipakai tipologi baris yang paling akhir diubah, kecuali bila isinya hanya
+    kelompok umum (mis. "T1") sementara baris lain sudah mencatat rinciannya
+    (mis. "T1.4"): yang lebih rinci dipakai supaya rinciannya tidak hilang."""
+    isi = [r["tipologi"].strip() for r in urut if (r["tipologi"] or "").strip()]
+    if not isi:
+        return None
+    kode = lambda t: [k for k in re.split(r"[,;\s]+", t.upper()) if k]
+    terbaru = kode(isi[0])
+    if all(re.fullmatch(r"T\d+", k) for k in terbaru):
+        for t in isi[1:]:
+            if any(k.startswith(u + ".") for k in kode(t) for u in terbaru):
+                return t
+    return isi[0]
+
+
 def rencana_gabung(kon):
     """(rencana, perlu_cek): rencana = daftar kelompok yang aman digabung
     otomatis; perlu_cek = kelompok yang nomor haknya berbeda (dicek manual)."""
@@ -2134,7 +2152,7 @@ def rencana_gabung(kon):
                 v = next((r[k] for r in urut if r[k] not in (None, "")), None)
                 if v not in (None, ""):
                     ubah[k] = v
-        tip = next((r["tipologi"] for r in urut if (r["tipologi"] or "").strip()), None)
+        tip = tipologi_gabung(urut)
         if tip and tip != simpan["tipologi"]:
             ubah["tipologi"] = tip
         kode = []
