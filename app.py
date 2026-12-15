@@ -2071,6 +2071,180 @@ async def hapus_residu_ganda(request: Request):
     return RedirectResponse(kembali + "dihapus=%d" % len(pilih), status_code=303)
 
 
+# ---- gabung otomatis: berkas Opname yang tercatat lebih dari sekali
+# Satu sertipikat (desa + tahun + nomor berkas + pemegang hak sama) kadang
+# diinput beberapa kali saat Opname fisik K1, sering dengan tipologi berbeda.
+# Baris yang paling lengkap dipertahankan; tipologinya diambil dari baris yang
+# paling akhir diubah petugas; kolom kosong, kode catatan, dan catatan dilengkapi
+# dari baris lain; bila salah satu baris sudah diserahkan, hasilnya sudah
+# diserahkan. Baris lain disalin utuh ke residu_dihapus lalu dibuang, dan
+# rujukan tindak lanjut (surat/jadwal) dipindahkan ke baris yang dipertahankan.
+# Baris impor lama (RESIDU PTSL.xlsx) tidak disentuh.
+
+KOLOM_LENGKAPI_GABUNG = [
+    "bidang_id", "wilayah_id", "nomor_hak", "nomor_hak_asli", "jenis_hak", "jenis_hak_teks",
+    "desa_teks", "kecamatan_teks", "no_seri_blanko", "luas", "keterangan", "blanko_ada",
+    "blanko_petugas", "blanko_tanggal", "blanko_tempat", "blanko_diubah", "tindak_lanjut",
+    "petugas", "tanggal_serah", "penerima"]
+
+
+def _waktu_ubah(r):
+    return r["diubah_pada"] or r["diimpor_pada"] or ""
+
+
+def kunci_gabung(r):
+    nb, th = (r["nomor_berkas"] or "").strip(), (r["tahun"] or "").strip()
+    if "/" in nb:
+        nb, _, th2 = nb.partition("/")
+        th = th2.strip() or th
+    nb = nb.strip().lstrip("0")
+    nama = " ".join((r["nama_pemegang"] or "").upper().split())
+    desa = r["wilayah_id"] or " ".join((r["desa_teks"] or "").upper().split())
+    if not (nb and th and nama and desa):
+        return None
+    return (str(desa), th, nb, nama)
+
+
+def rencana_gabung(kon):
+    """(rencana, perlu_cek): rencana = daftar kelompok yang aman digabung
+    otomatis; perlu_cek = kelompok yang nomor haknya berbeda (dicek manual)."""
+    baris = kon.execute(
+        "SELECT r.*, w.nama_desa, w.nama_kecamatan FROM residu r "
+        "LEFT JOIN wilayah w ON w.id = r.wilayah_id WHERE r.sumber = ? ORDER BY r.id",
+        (SUMBER_OPNAME,)).fetchall()
+    grup = {}
+    for r in baris:
+        k = kunci_gabung(r)
+        if k:
+            grup.setdefault(k, []).append(r)
+    rencana, perlu_cek = [], []
+    for rs in grup.values():
+        if len(rs) < 2:
+            continue
+        hak = {re.sub(r"\D", "", r["nomor_hak"] or "") for r in rs} - {""}
+        if len(hak) > 1:
+            perlu_cek.append({"baris": rs})
+            continue
+        urut = sorted(rs, key=lambda r: (_waktu_ubah(r), r["id"]), reverse=True)
+        simpan = max(rs, key=lambda r: (not r["tidak_ditemukan"], bobot_kerja(r),
+                                         _waktu_ubah(r), r["id"]))
+        ubah = {}
+        for k in KOLOM_LENGKAPI_GABUNG:
+            if simpan[k] in (None, ""):
+                v = next((r[k] for r in urut if r[k] not in (None, "")), None)
+                if v not in (None, ""):
+                    ubah[k] = v
+        tip = next((r["tipologi"] for r in urut if (r["tipologi"] or "").strip()), None)
+        if tip and tip != simpan["tipologi"]:
+            ubah["tipologi"] = tip
+        kode = []
+        for r in [simpan] + urut:
+            for c in (r["catatan_kode"] or "").split(","):
+                c = c.strip()
+                if c and c not in kode:
+                    kode.append(c)
+        if ",".join(kode) != (simpan["catatan_kode"] or "") and kode:
+            ubah["catatan_kode"] = ",".join(kode)
+        baris_cat = []
+        for r in [simpan] + urut:
+            for c in (r["catatan"] or "").splitlines():
+                c = c.strip()
+                if c and c not in baris_cat:
+                    baris_cat.append(c)
+        if baris_cat and "\n".join(baris_cat) != (simpan["catatan"] or "").strip():
+            ubah["catatan"] = "\n".join(baris_cat)
+        serah = [r for r in urut if r["sudah_diserahkan"]]
+        if serah and not simpan["sudah_diserahkan"]:
+            s = serah[0]
+            ubah.update(sudah_diserahkan=1, status="Sudah Diserahkan")
+            for k in ("tanggal_serah", "penerima", "petugas"):
+                if s[k]:
+                    ubah[k] = s[k]
+        elif not serah and (not simpan["status"] or simpan["status"] == "Belum Ditindaklanjuti"):
+            st = next((r["status"] for r in urut
+                       if r["status"] and r["status"] != "Belum Ditindaklanjuti"), None)
+            if st:
+                ubah["status"] = st
+        rencana.append({
+            "baris": sorted(rs, key=lambda r: r["id"]), "simpan": simpan,
+            "buang": [r for r in rs if r["id"] != simpan["id"]], "ubah": ubah,
+            "tipologi": ubah.get("tipologi", simpan["tipologi"]),
+            "serah": bool(ubah.get("sudah_diserahkan", simpan["sudah_diserahkan"])),
+            "tip_beda": len({(r["tipologi"] or "").replace(" ", "") for r in rs}) > 1})
+    kunci_urut = lambda g: (g["baris"][0]["nama_kecamatan"] or "", g["baris"][0]["nama_desa"] or "",
+                            g["baris"][0]["tahun"] or "", g["baris"][0]["nomor_berkas"] or "")
+    rencana.sort(key=kunci_urut)
+    perlu_cek.sort(key=kunci_urut)
+    return rencana, perlu_cek
+
+
+def jalankan_gabung(kon, rencana, siapa):
+    """Gabungkan semua kelompok; kembalikan jumlah baris yang dibuang."""
+    waktu = sekarang()
+    n = 0
+    for g in rencana:
+        sid = g["simpan"]["id"]
+        for r in g["buang"]:
+            data = {k: r[k] for k in r.keys() if k not in ("nama_desa", "nama_kecamatan")}
+            kon.execute(
+                "INSERT INTO residu_dihapus (residu_id, kunci, nomor_hak, data, alasan, "
+                "dihapus_oleh, dihapus_pada) VALUES (?,?,?,?,?,?,?)",
+                (r["id"], r["kunci"], r["nomor_hak"], json.dumps(data, ensure_ascii=False),
+                 "Gabung otomatis ke residu #%d (berkas ganda Opname)" % sid, siapa or None,
+                 waktu))
+            for tabel in ("tl_berkas", "tl_jadwal_berkas"):
+                kon.execute("UPDATE OR IGNORE %s SET residu_id = ? WHERE residu_id = ?" % tabel,
+                            (sid, r["id"]))
+                kon.execute("DELETE FROM %s WHERE residu_id = ?" % tabel, (r["id"],))
+            kon.execute("DELETE FROM residu WHERE id = ?", (r["id"],))
+            n += 1
+        if g["ubah"]:
+            ubah = dict(g["ubah"], diubah_oleh=siapa or None, diubah_pada=waktu)
+            kon.execute("UPDATE residu SET %s WHERE id = ?" % ", ".join("%s = ?" % k for k in ubah),
+                        list(ubah.values()) + [sid])
+        s = g["simpan"]
+        tulis_log(kon, siapa, "Gabung residu ganda", g["ubah"].get("bidang_id", s["bidang_id"]),
+                  "%s/%s %s: pertahankan #%d, buang %s; tipologi %s%s" % (
+                      s["nomor_berkas"] or "-", s["tahun"] or "-", s["nama_pemegang"] or "-", sid,
+                      ", ".join("#%d" % r["id"] for r in g["buang"]), g["tipologi"] or "-",
+                      ", sudah diserahkan" if g["serah"] else ""))
+    return n
+
+
+async def gabung_residu_ganda(request: Request):
+    """Pratinjau (GET) dan jalankan (POST) penggabungan otomatis berkas Opname ganda."""
+    if not is_admin(request):
+        return tolak(request)
+    kon = db.sambung()
+    rencana, perlu_cek = rencana_gabung(kon)
+    if request.method == "POST":
+        form = await request.form()
+        harap = str(form.get("jumlah") or "")
+        if harap != str(len(rencana)):
+            kon.close()
+            return RedirectResponse("/residu/ganda/gabung?galat=berubah", status_code=303)
+        siapa = petugas_aktif(request)
+        try:
+            n = jalankan_gabung(kon, rencana, siapa)
+            kon.commit()
+        except Exception:
+            kon.rollback()
+            raise
+        finally:
+            kon.close()
+        return RedirectResponse("/residu/ganda/gabung?selesai=%d&berkas=%d" % (n, len(rencana)),
+                                status_code=303)
+    kon.close()
+    qp = request.query_params
+    return templates.TemplateResponse(request, "residu_ganda_gabung.html", konteks(
+        request, rencana=rencana, perlu_cek=perlu_cek,
+        jumlah_buang=sum(len(g["buang"]) for g in rencana),
+        jumlah_baris=sum(len(g["baris"]) for g in rencana),
+        tip_beda=sum(1 for g in rencana if g["tip_beda"]),
+        serah=sum(1 for g in rencana if g["serah"] and any(not r["sudah_diserahkan"] for r in g["baris"])),
+        galat=qp.get("galat"), selesai=qp.get("selesai"), berkas=qp.get("berkas")))
+
+
 # kolom hasil impor yang boleh dilengkapi petugas selama masih kosong; urutan
 # ini juga urutan tombol "+ ..." di dialog Ubah
 KOLOM_LENGKAPI = ["tahun", "nomor_berkas", "no_seri_blanko", "tipologi", "keterangan"]
@@ -6397,6 +6571,7 @@ rute = [
     Route("/residu/centang", centang_blanko, methods=["POST"]),
     Route("/residu/ganda", residu_ganda),
     Route("/residu/ganda/hapus", hapus_residu_ganda, methods=["POST"]),
+    Route("/residu/ganda/gabung", gabung_residu_ganda, methods=["GET", "POST"]),
     Route("/residu/{residu_id:int}/simpan", simpan_residu, methods=["POST"]),
     Route("/residu/tipologi", simpan_tipologi, methods=["POST"]),
     Route("/residu/tipologi/rekap", rekap_tipologi),

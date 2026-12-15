@@ -1,0 +1,97 @@
+{% extends "dasar.html" %}
+{% block judul %}Gabungkan berkas ganda — Aplikasi Warkah{% endblock %}
+{% block isi %}
+
+<p class="kecil" style="margin:0 0 6px"><a href="/residu/ganda">← Residu ganda</a></p>
+<h1>Gabungkan berkas ganda (Opname)</h1>
+<p class="jelas">Berkas yang diinput lebih dari sekali saat Opname fisik K1 — <strong>desa, tahun, nomor berkas,
+  dan nama pemegang hak sama</strong> — digabung menjadi satu baris.</p>
+
+<details class="bantuan" open>
+  <summary>Aturan penggabungan</summary>
+  <ul>
+    <li>Yang <strong>dipertahankan</strong>: baris yang paling lengkap isian kerjanya (tertaut bidang, sudah diserahkan,
+      status, blanko, catatan); bila sama, yang terakhir diubah.</li>
+    <li><strong>Tipologi</strong> diambil dari baris yang paling akhir diubah petugas.</li>
+    <li>Kolom yang kosong, kode catatan, dan catatan dilengkapi dari baris lain (digabung, tidak ada yang hilang).</li>
+    <li>Bila salah satu baris <strong>sudah diserahkan</strong>, hasil gabungannya sudah diserahkan (tanggal, penerima, petugas ikut).</li>
+    <li>Surat/jadwal tindak lanjut yang memuat baris lain dipindahkan ke baris yang dipertahankan.</li>
+    <li>Baris yang dibuang disalin utuh ke cadangan (bisa dilihat di Residu ganda) dan dicatat di log aktivitas.
+      Baris impor lama (RESIDU PTSL.xlsx) tidak disentuh.</li>
+    <li>Kelompok yang <strong>nomor haknya berbeda</strong> tidak digabung otomatis — lihat daftar di bawah.</li>
+  </ul>
+</details>
+
+{% if selesai %}
+  <div class="pesan sukses">Selesai: {{ berkas }} berkas digabung, {{ selesai }} baris ganda dibuang (tersimpan di cadangan).</div>
+{% endif %}
+{% if galat == 'berubah' %}
+  <div class="pesan awas">Tidak dijalankan: data berubah sejak pratinjau dibuka. Periksa lagi lalu ulangi.</div>
+{% endif %}
+
+<div class="kisi k6">
+  <div class="angka-kotak merah"><div class="nilai">{{ rencana | length | angka }}</div><div class="label">Berkas ganda</div></div>
+  <div class="angka-kotak"><div class="nilai">{{ jumlah_baris | angka }}</div><div class="label">Baris tercatat</div></div>
+  <div class="angka-kotak"><div class="nilai">{{ jumlah_buang | angka }}</div><div class="label">Baris akan dibuang</div></div>
+  <div class="angka-kotak"><div class="nilai">{{ tip_beda | angka }}</div><div class="label">Tipologi berbeda antar-baris</div></div>
+  <div class="angka-kotak"><div class="nilai">{{ serah | angka }}</div><div class="label">Ikut jadi sudah diserahkan</div></div>
+  <div class="angka-kotak"><div class="nilai">{{ perlu_cek | length | angka }}</div><div class="label">Nomor hak beda (cek manual)</div></div>
+</div>
+
+{% if rencana %}
+<form method="post" class="deret-tombol" style="margin:0 0 14px"
+      onsubmit="return confirm('Gabungkan {{ rencana | length }} berkas dan buang {{ jumlah_buang }} baris ganda? Baris yang dibuang disimpan di cadangan.');">
+  <input type="hidden" name="jumlah" value="{{ rencana | length }}">
+  <button type="submit" class="tombol">Gabungkan {{ rencana | length | angka }} berkas</button>
+</form>
+
+<div class="kartu rapat">
+  <div class="gulir">
+    <table>
+      <thead><tr><th>Desa</th><th>Tahun</th><th>No. berkas</th><th>Pemegang hak</th><th>Baris (tipologi · diubah)</th><th>Hasil</th></tr></thead>
+      <tbody>
+      {% for g in rencana %}
+        <tr>
+          <td>{{ g.simpan.nama_desa or g.simpan.desa_teks or '—' }} <span class="redup kecil">({{ g.simpan.nama_kecamatan or g.simpan.kecamatan_teks or '' }})</span></td>
+          <td>{{ g.simpan.tahun }}</td>
+          <td class="mono">{{ g.simpan.nomor_berkas }}</td>
+          <td>{{ g.simpan.nama_pemegang }}</td>
+          <td class="kecil">
+            {% for r in g.baris %}
+              <div class="nowrap">{% if r.id == g.simpan.id %}<span class="tanda hijau">tetap</span>{% else %}<span class="tanda abu">buang</span>{% endif %}
+                #{{ r.id }} · {{ r.tipologi or '—' }}{{ ' · diserahkan' if r.sudah_diserahkan }}
+                <span class="redup">· {{ (r.diubah_pada or '')[:16] }} {{ r.diubah_oleh or '' }}</span></div>
+            {% endfor %}
+          </td>
+          <td class="kecil nowrap"><strong>{{ g.tipologi or '—' }}</strong>{% if g.serah %} · <span class="tanda hijau">sudah diserahkan</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+  <div class="kartu"><p class="jelas" style="margin:0">Tidak ada berkas Opname yang tercatat ganda. 🎉</p></div>
+{% endif %}
+
+{% if perlu_cek %}
+<div class="kartu rapat">
+  <h2 style="padding:14px 16px 0">Perlu dicek manual — nomor hak berbeda</h2>
+  <p class="kecil redup" style="padding:0 16px">Nomor berkas, tahun, dan nama sama tetapi nomor haknya berbeda. Hapus yang salah lewat halaman Residu ganda.</p>
+  <div class="gulir">
+    <table>
+      <thead><tr><th>Desa</th><th>Tahun</th><th>No. berkas</th><th>Pemegang hak</th><th>Baris</th></tr></thead>
+      <tbody>
+      {% for g in perlu_cek %}
+        <tr>
+          <td>{{ g.baris[0].nama_desa or g.baris[0].desa_teks or '—' }}</td><td>{{ g.baris[0].tahun }}</td>
+          <td class="mono">{{ g.baris[0].nomor_berkas }}</td><td>{{ g.baris[0].nama_pemegang }}</td>
+          <td class="kecil">{% for r in g.baris %}<div class="nowrap">#{{ r.id }} · <span class="mono">{{ r.nomor_hak or '—' }}</span> · {{ r.tipologi or '—' }}</div>{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

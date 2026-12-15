@@ -49,6 +49,7 @@
 
 <p class="deret-tombol" style="margin:0 0 12px">
   <a class="tombol kecil kedua" href="/residu">&laquo; Kembali ke Residu</a>
+  <a class="tombol kecil" href="/residu/ganda/gabung">Gabungkan otomatis berkas Opname ganda</a>
   <a class="tombol kecil {{ 'kedua' if jenis }}" href="/residu/ganda">Semua ({{ semua }})</a>
   {% for kode, label in alasan_ganda.items() %}
     <a class="tombol kecil {{ 'kedua' if jenis != kode }}" href="/residu/ganda?jenis={{ kode }}">
