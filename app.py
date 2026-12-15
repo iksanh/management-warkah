@@ -2105,6 +2105,28 @@ def kunci_gabung(r):
     return (str(desa), th, nb, nama)
 
 
+def hak_gabung_cocok(rs):
+    """True bila nomor hak baris-baris sekelompok menunjuk hak yang sama.
+
+    Nomor lengkap 30.05.04.11.1.00021 (14 digit: kode wilayah + jenis hak +
+    nomor urut) dianggap sama dengan nomor pendek 21 / 00021 bila nomor
+    urutnya sama. Dua nomor lengkap harus sama persis."""
+    awalan, urut = set(), set()
+    for r in rs:
+        d = re.sub(r"\D", "", r["nomor_hak"] or "")
+        if not d:
+            continue
+        if len(d) == 14:
+            awalan.add(d[:9])
+            urut.add(int(d[9:]))
+        elif len(d) <= 5:
+            urut.add(int(d))
+        else:
+            awalan.add(d)
+            urut.add("x" + d)
+    return len(awalan) <= 1 and len(urut) <= 1
+
+
 def tipologi_gabung(urut):
     """Tipologi hasil gabungan dari baris yang terurut terbaru dahulu.
 
@@ -2139,8 +2161,7 @@ def rencana_gabung(kon):
     for rs in grup.values():
         if len(rs) < 2:
             continue
-        hak = {re.sub(r"\D", "", r["nomor_hak"] or "") for r in rs} - {""}
-        if len(hak) > 1:
+        if not hak_gabung_cocok(rs):
             perlu_cek.append({"baris": rs})
             continue
         urut = sorted(rs, key=lambda r: (_waktu_ubah(r), r["id"]), reverse=True)
@@ -2152,6 +2173,11 @@ def rencana_gabung(kon):
                 v = next((r[k] for r in urut if r[k] not in (None, "")), None)
                 if v not in (None, ""):
                     ubah[k] = v
+        if len(re.sub(r"\D", "", simpan["nomor_hak"] or "")) != 14:
+            lengkap = next((r["nomor_hak"] for r in urut
+                            if len(re.sub(r"\D", "", r["nomor_hak"] or "")) == 14), None)
+            if lengkap:
+                ubah["nomor_hak"] = lengkap
         tip = tipologi_gabung(urut)
         if tip and tip != simpan["tipologi"]:
             ubah["tipologi"] = tip
