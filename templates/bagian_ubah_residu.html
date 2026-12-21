@@ -135,6 +135,15 @@
                  inputmode="numeric" pattern="[0-9.]{1,10}" maxlength="10"
                  value="{{ r.luas if r.luas is not none else '' }}" placeholder="mis. 250">
         </div>
+        {% if admin and r.tahun %}
+        {# koreksi tahun yang sudah terisi: khusus admin, tercatat di log #}
+        <div class="bidang-isian">
+          <label for="thk-{{ r.id }}">Tahun PTSL (koreksi admin)</label>
+          <input type="text" id="thk-{{ r.id }}" name="tahun_koreksi"
+                 inputmode="numeric" pattern="\d{4}" maxlength="4"
+                 value="{{ r.tahun }}" list="daftar-tahun-residu">
+        </div>
+        {% endif %}
 
         {# kolom hasil impor yang masih kosong bisa dilengkapi di sini,
            umumnya baris yang ditandai dari katalog. Tahun & nomor berkas

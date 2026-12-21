@@ -2307,17 +2307,24 @@ def baca_luas(teks):
     return int(t)
 
 
-def ubah_pokok(kon, rid, form):
-    """Perubahan nama pemegang & luas dari dialog Ubah.
+def ubah_pokok(kon, rid, form, admin=False):
+    """Perubahan nama pemegang & luas (dan tahun, khusus admin) dari dialog Ubah.
 
     Isian kosong dianggap "tidak diubah" supaya nilai lama tidak terhapus
-    tanpa sengaja. Kembaliannya ({kolom: nilai baru}, {kolom: nilai lama}).
+    tanpa sengaja. Tahun yang sudah terisi hanya boleh dikoreksi admin, mis.
+    bila tahun hasil impor tidak sesuai matriks Pusat/surat.
+    Kembaliannya ({kolom: nilai baru}, {kolom: nilai lama}).
     """
     if not any(k in form for k in KOLOM_POKOK):      # borang lain: tidak disentuh
         return {}, {}
-    r = kon.execute("SELECT nama_pemegang, luas FROM residu WHERE id = ?",
+    r = kon.execute("SELECT nama_pemegang, luas, tahun FROM residu WHERE id = ?",
                     (rid,)).fetchone()
     baru = {}
+    th = (form.get("tahun_koreksi") or "").strip()
+    if admin and th and th != (r["tahun"] or ""):
+        if not re.fullmatch(r"\d{4}", th) or not 1960 <= int(th) <= date.today().year + 1:
+            raise ValueError("Tahun harus 4 angka, mis. 2021")
+        baru["tahun"] = th
     nama = (form.get("nama_pemegang") or "").strip()[:200]
     if nama and nama != (r["nama_pemegang"] or ""):
         baru["nama_pemegang"] = nama
@@ -2495,7 +2502,7 @@ async def simpan_residu(request: Request):
         nilai[KOLOM_KERJA.index("tanggal_serah")] = cek_tanggal_serah(
             serah, nilai[KOLOM_KERJA.index("tanggal_serah")])
         lengkapi = isian_kosong(kon, rid, form)
-        pokok, pokok_lama = ubah_pokok(kon, rid, form)
+        pokok, pokok_lama = ubah_pokok(kon, rid, form, is_admin(request))
     except ValueError as galat:
         kon.close()
         if minta_json(request):
@@ -2511,7 +2518,7 @@ async def simpan_residu(request: Request):
     tulis_log(kon, siapa, "Simpan residu", None,
               "%s: %s" % (ada["nomor_hak"] or "-", isi(form, "status") or "-"))
     if pokok:
-        tulis_log(kon, siapa, "Koreksi pemegang/luas residu", None,
+        tulis_log(kon, siapa, "Koreksi data pokok residu", None,
                   "%s: %s" % (ada["nomor_hak"] or "-", ", ".join(
                       "%s: %s -> %s" % (k, pokok_lama[k] if pokok_lama[k] is not None else "-", v)
                       for k, v in pokok.items())))
