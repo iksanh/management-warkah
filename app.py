@@ -4320,6 +4320,28 @@ async def opname_cek_tipologi(request: Request):
     return JSONResponse(a or {"status": None, "disarankan": [], "alasan": []})
 
 
+def pesan_opname_ganda(kon, wilayah_id, tahun, nomor_berkas, nama_pemegang):
+    """Pesan galat bila berkas yang sama (desa, tahun, nomor berkas, nama
+    pemegang -- aturan yang sama dengan kunci_gabung) sudah tercatat di Opname;
+    None bila belum. Mencegah input ulang yang nanti harus digabung lagi."""
+    baru = {"nomor_berkas": nomor_berkas, "tahun": str(tahun), "nama_pemegang": nama_pemegang,
+            "wilayah_id": wilayah_id, "desa_teks": None}
+    k = kunci_gabung(baru)
+    if k is None:
+        return None
+    for r in kon.execute(
+            "SELECT * FROM residu WHERE sumber = ? AND wilayah_id = ? ORDER BY id",
+            (SUMBER_OPNAME, wilayah_id)).fetchall():
+        if kunci_gabung(r) == k:
+            oleh = r["diubah_oleh"] or "petugas lain"
+            pada = (r["diubah_pada"] or "")[:10]
+            return ("Berkas %s/%s atas nama %s sudah tercatat (oleh %s%s). Tidak "
+                    "ditambahkan lagi supaya tidak ganda: cari berkas itu di Daftar "
+                    "residu lalu pakai Ubah untuk menambah tipologi atau catatannya."
+                    % (k[2], k[1], nama_pemegang, oleh, ", " + pada if pada else ""))
+    return None
+
+
 async def opname_simpan_baris(request: Request):
     """Simpan satu baris baru hasil opname fisik ke tabel residu."""
     tahun = request.path_params["tahun"]
@@ -4361,6 +4383,8 @@ async def opname_simpan_baris(request: Request):
             luas = baca_luas(form.get("luas"))
         except ValueError as e:
             galat = str(e)
+    if not galat:
+        galat = pesan_opname_ganda(kon, w["id"], tahun, nomor_berkas, nama_pemegang)
     if galat:
         kon.close()
         return RedirectResponse(
