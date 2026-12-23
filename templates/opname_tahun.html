@@ -17,11 +17,21 @@
 {% if galat %}<div class="pesan awas">{{ galat }}</div>{% endif %}
 
 <div class="kartu">
-  <h2>Tambah baris</h2>
+  <h2 id="judul-borang-opname" style="scroll-margin-top:80px">Tambah baris</h2>
+  <div class="pesan awas" id="kartu-ubah-opname" hidden>
+    <p style="margin:0 0 8px">
+      <strong>Sedang mengubah berkas yang sudah tercatat: <span id="ubah-id-label"></span>.</strong>
+      <span id="ubah-pesan"></span>
+      Ubah tipologi atau catatannya, lalu tekan <strong>Simpan Perubahan</strong>.
+      Untuk status, tindak lanjut, dan penyerahan, buka
+      <a id="ubah-tautan-residu" href="/residu">Ubah di Daftar residu</a>.
+    </p>
+    <button type="button" class="tombol kecil kedua" id="ubah-batal">Batal, tambah baris baru saja</button>
+  </div>
   <div class="bidang-isian isian-lebar">
     <label for="cari-opname">Cari dari Daftar Residu (Nomor Hak / Nomor Berkas)</label>
     <input type="search" id="cari-opname" class="lebar-penuh" autocomplete="off"
-           placeholder="ketik nomor hak atau nomor berkas — minimal 2 huruf, lalu pilih untuk mengisi otomatis">
+           placeholder="ketik nomor hak atau nomor berkas — minimal 2 angka, lalu pilih; yang sudah tercatat dibuka untuk diubah">
     <div class="hasil-tautan" id="hasil-cari-opname" hidden></div>
   </div>
 
@@ -166,13 +176,6 @@
   </a>
 </div>
 
-<div class="kartu rapat" id="kartu-ubah-opname" hidden>
-  <p class="pesan awas" style="margin:0">
-    Sedang mengubah baris #<span id="ubah-id-label"></span>.
-    <button type="button" class="tombol kecil kedua" id="ubah-batal">Batal, tambah baris baru saja</button>
-  </p>
-</div>
-
 <div class="kartu rapat">
   <form method="get" class="baris-borang tiga" id="filter-opname">
     <div class="bidang-isian">
@@ -249,6 +252,7 @@
   var tombolSimpan = borang.querySelector('button[type="submit"]');
   var kartuUbah = document.getElementById('kartu-ubah-opname');
   var ubahIdLabel = document.getElementById('ubah-id-label');
+  var judulBorang = document.getElementById('judul-borang-opname');
 
   /* ---- Kecamatan menyaring pilihan Desa (opsional, keduanya tetap bisa ketik) ---- */
   var kec = document.getElementById('op-kecamatan');
@@ -342,12 +346,11 @@
     document.getElementById('op-berkas').value = b.nomor_berkas || '';
     document.getElementById('op-hak').value = b.nomor_hak || '';
     document.getElementById('op-pemegang').value = b.nama_pemegang || '';
-    if (b.wilayah_id) {
-      kec.value = b.nama_kecamatan || '';
-      Array.prototype.forEach.call(desa.options, function (opt) { opt.hidden = false; });
-      desa.value = String(b.wilayah_id);
-    }
-    if (b.jenis_hak) document.getElementById('op-jenis').value = b.jenis_hak;
+    // dikosongkan bila datanya kosong, supaya tidak tertinggal isian berkas sebelumnya
+    kec.value = b.wilayah_id ? (b.nama_kecamatan || '') : '';
+    Array.prototype.forEach.call(desa.options, function (opt) { opt.hidden = false; });
+    desa.value = b.wilayah_id ? String(b.wilayah_id) : '';
+    document.getElementById('op-jenis').value = b.jenis_hak || '';
     document.getElementById('op-luas').value = b.luas != null ? b.luas : '';
     document.getElementById('op-serah').checked = !!b.sudah_diserahkan;
     cekKode('op-tipologi-pilih', 'tipologi', b.tipologi);
@@ -358,6 +361,22 @@
     hasil.hidden = true;
     hasil.innerHTML = '';
     cari.value = '';
+  }
+
+  // Berkas yang sudah tercatat dibuka untuk DIUBAH; data lama yang belum masuk
+  // Opname tetap mengisi borang sebagai baris baru.
+  function pilihHasil(b) {
+    if (b.opname && !b.boleh) {
+      window.alert('Berkas ini sudah tercatat dan berada di luar wilayah kerja Anda.');
+      return;
+    }
+    if (b.opname && String(b.tahun) !== String(TAHUN)) {
+      location.href = '/opname/' + b.tahun + '?ubah=' + b.id;
+      return;
+    }
+    isiBorang(b);
+    if (b.opname) masukModeUbah(b);
+    else keluarModeUbah();
   }
 
   function tampilkan(daftar) {
@@ -374,8 +393,10 @@
       baris.appendChild(sel('span', 'mono', b.nomor_hak || b.nomor_berkas || '(tanpa nomor)'));
       baris.appendChild(sel('span', 'kecil redup',
         (b.tahun ? 'Tahun ' + b.tahun + ' · ' : '') + (b.nama_desa || '—') + ', Kec. ' + (b.nama_kecamatan || '—')
-        + (b.nama_pemegang ? ' · ' + b.nama_pemegang : '')));
-      baris.addEventListener('click', function () { isiBorang(b); });
+        + (b.nama_pemegang ? ' · ' + b.nama_pemegang : '')
+        + (b.opname ? (b.boleh ? ' · sudah tercatat, klik untuk mengubah'
+                               : ' · sudah tercatat, di luar wilayah kerja Anda') : '')));
+      baris.addEventListener('click', function () { pilihHasil(b); });
       hasil.appendChild(baris);
     });
     hasil.hidden = false;
@@ -405,6 +426,55 @@
     Array.prototype.forEach.call(desa.options, function (opt) { opt.hidden = false; });
     pilihTipologi.perbarui();
     pilihCatatan.perbarui();
+    // borang kosong selalu berarti baris baru: jangan sampai berkas berikutnya
+    // menimpa baris yang tadi sedang diubah
+    keluarModeUbah();
+  });
+
+  /* ---- Sebelum baris baru disimpan: bila berkasnya sudah tercatat, alihkan ke
+     mode Ubah tanpa membuang yang sudah diketik. Isian kosong dilengkapi dari
+     baris lama; petugas memeriksa dulu baru menekan Simpan Perubahan. ---- */
+  function kodeTercentang(nama) {
+    return Array.prototype.map.call(
+      borang.querySelectorAll('input[name="' + nama + '"]:checked'),
+      function (c) { return c.value; });
+  }
+  function gabungKeBarisLama(lama, pesan) {
+    var nilai = function (id) { return document.getElementById(id).value.trim(); };
+    var tip = kodeTercentang('tipologi').join(',');
+    var kode = (lama.catatan_kode || '').split(',').filter(Boolean)
+      .concat(kodeTercentang('catatan_kode')).join(',');
+    var catLama = (lama.catatan || '').trim(), catBaru = nilai('op-catatan');
+    var catatan = catLama.indexOf(catBaru) !== -1 ? catLama
+      : (catBaru.indexOf(catLama) !== -1 ? catBaru : catLama + '; ' + catBaru);
+    var hakLama = lama.nomor_hak || '', hakBaru = nilai('op-hak');
+    isiBorang({
+      nomor_berkas: lama.nomor_berkas, nama_pemegang: lama.nama_pemegang,
+      nomor_hak: hakBaru.length > hakLama.length ? hakBaru : hakLama,
+      wilayah_id: lama.wilayah_id, nama_kecamatan: lama.nama_kecamatan,
+      jenis_hak: document.getElementById('op-jenis').value || lama.jenis_hak,
+      luas: nilai('op-luas') || lama.luas,
+      sudah_diserahkan: lama.sudah_diserahkan || document.getElementById('op-serah').checked,
+      tipologi: tip || lama.tipologi, catatan_kode: kode, catatan: catatan
+    });
+    masukModeUbah(lama, pesan + ' Isian Anda sudah dipindahkan ke baris itu. Tipologi sebelumnya: '
+      + (lama.tipologi || 'belum diisi') + '.');
+  }
+  borang.addEventListener('submit', function (e) {
+    if (borang.dataset.mode === 'ubah') return;
+    e.preventDefault();
+    tombolSimpan.disabled = true;
+    fetch('/opname/' + TAHUN + '/cek-ganda', {
+      method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      body: new FormData(borang)
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.baris) { borang.submit(); return; }
+        tombolSimpan.disabled = false;
+        gabungKeBarisLama(j.baris, j.pesan);
+      })
+      .catch(function () { borang.submit(); });   // server tetap mengecek ganda
   });
 
   /* ---- Susun pesan hasil analisis tipologi, dipakai baik oleh tombol "Cek
@@ -466,13 +536,28 @@
     borang.action = AKSI_TAMBAH;
     borang.dataset.mode = '';
     tombolSimpan.textContent = 'Save';
+    judulBorang.textContent = 'Tambah baris';
     kartuUbah.hidden = true;
+  }
+  function masukModeUbah(b, pesan) {
+    borang.action = '/opname/' + TAHUN + '/' + b.id + '/ubah';
+    borang.dataset.mode = 'ubah';
+    tombolSimpan.textContent = 'Simpan Perubahan';
+    judulBorang.textContent = 'Ubah baris';
+    ubahIdLabel.textContent = [b.nomor_berkas || b.nomor_hak, b.nama_pemegang]
+      .filter(Boolean).join(' · ') || '#' + b.id;
+    document.getElementById('ubah-pesan').textContent = pesan || '';
+    document.getElementById('ubah-tautan-residu').href =
+      '/residu?tampil=semua&cari=' + encodeURIComponent(b.nomor_berkas || b.nomor_hak || '');
+    kartuUbah.hidden = false;
+    judulBorang.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   document.getElementById('tabel-opname-isi').addEventListener('click', function (e) {
     var tombol = e.target.closest('.tombol-ubah-opname');
     if (!tombol) return;
     var opsiDesa = desa.querySelector('option[value="' + tombol.dataset.wilayahId + '"]');
-    isiBorang({
+    var data = {
+      id: tombol.dataset.id,
       nomor_berkas: tombol.dataset.nomorBerkas,
       nomor_hak: tombol.dataset.nomorHak,
       nama_pemegang: tombol.dataset.namaPemegang,
@@ -484,17 +569,12 @@
       tipologi: tombol.dataset.tipologi,
       catatan_kode: tombol.dataset.catatanKode,
       catatan: tombol.dataset.catatan,
-    });
-    borang.action = '/opname/' + TAHUN + '/' + tombol.dataset.id + '/ubah';
-    borang.dataset.mode = 'ubah';
-    tombolSimpan.textContent = 'Simpan Perubahan';
-    ubahIdLabel.textContent = tombol.dataset.id;
-    kartuUbah.hidden = false;
-    borang.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    isiBorang(data);
+    masukModeUbah(data);
   });
   document.getElementById('ubah-batal').addEventListener('click', function () {
     document.getElementById('op-reset').click();
-    keluarModeUbah();
   });
 
   /* ---- Buka otomatis mode Ubah kalau datang dari tautan "Ubah" di halaman

@@ -2308,7 +2308,9 @@ def baca_luas(teks):
 
 
 def ubah_pokok(kon, rid, form, admin=False):
-    """Perubahan nama pemegang & luas (dan tahun, khusus admin) dari dialog Ubah.
+    """Perubahan nama pemegang, luas & tipologi (dan tahun, khusus admin) dari
+    dialog Ubah. Tipologi yang sudah terisi hanya boleh dipindah pada baris
+    hasil Opname; baris impor lama tetap terkunci.
 
     Isian kosong dianggap "tidak diubah" supaya nilai lama tidak terhapus
     tanpa sengaja. Tahun yang sudah terisi hanya boleh dikoreksi admin, mis.
@@ -2317,7 +2319,8 @@ def ubah_pokok(kon, rid, form, admin=False):
     """
     if not any(k in form for k in KOLOM_POKOK):      # borang lain: tidak disentuh
         return {}, {}
-    r = kon.execute("SELECT nama_pemegang, luas, tahun FROM residu WHERE id = ?",
+    r = kon.execute("SELECT nama_pemegang, luas, tahun, tipologi, sumber "
+                    "FROM residu WHERE id = ?",
                     (rid,)).fetchone()
     baru = {}
     th = (form.get("tahun_koreksi") or "").strip()
@@ -2331,6 +2334,15 @@ def ubah_pokok(kon, rid, form, admin=False):
     luas = baca_luas(form.get("luas"))
     if luas is not None and luas != r["luas"]:
         baru["luas"] = luas
+    if (form.get("isian_tipologi") == "1" and r["sumber"] == SUMBER_OPNAME
+            and (r["tipologi"] or "").strip()):
+        sah = [t["kode"] for t in kon.execute("SELECT kode FROM tipologi ORDER BY urut")]
+        dipilih = {k.strip() for k in form.getlist("tipologi_koreksi")} & set(sah)
+        lama = {k.strip() for k in r["tipologi"].split(",")} & set(sah)
+        if dipilih != lama:
+            if not dipilih:
+                raise ValueError("Tipologi belum dicentang. Pilih minimal satu.")
+            baru["tipologi"] = ",".join(k for k in sah if k in dipilih)
     return baru, {k: r[k] for k in baru}
 
 
@@ -4275,6 +4287,32 @@ async def opname_baris_json(request: Request):
     return JSONResponse({"jumlah": len(baris), "total": total_jumlah, "html": html})
 
 
+def baris_borang_opname(request, r):
+    """Satu baris residu sebagai isian borang Opname (pencarian & cek ganda).
+
+    ``opname`` = sudah tercatat di Opname, jadi harus DIUBAH, bukan ditambah
+    lagi; ``boleh`` = berada di wilayah kerja akun ini."""
+    kec = r["nama_kecamatan"] or r["kecamatan_teks"]
+    return {
+        "id": r["id"],
+        "opname": r["sumber"] == SUMBER_OPNAME,
+        "boleh": boleh_kec(request, kec),
+        "tahun": r["tahun"],
+        "nomor_berkas": r["nomor_berkas"],
+        "nomor_hak": r["nomor_hak"] or r["nomor_hak_asli"],
+        "wilayah_id": r["wilayah_id"],
+        "nama_desa": r["nama_desa"] or r["desa_teks"],
+        "nama_kecamatan": kec,
+        "jenis_hak": r["jenis_hak"],
+        "nama_pemegang": r["nama_pemegang"],
+        "luas": r["luas"],
+        "sudah_diserahkan": r["sudah_diserahkan"],
+        "tipologi": r["tipologi"],
+        "catatan_kode": r["catatan_kode"],
+        "catatan": r["catatan"],
+    }
+
+
 async def opname_cari_json(request: Request):
     """Pencarian baris residu yang sudah ada (riwayat), untuk mengisi borang otomatis."""
     q = (request.query_params.get("q") or "").strip()
@@ -4283,24 +4321,10 @@ async def opname_cari_json(request: Request):
     kon = db.sambung()
     baris = kon.execute(
         SQL_RESIDU + " WHERE (r.nomor_hak LIKE ? OR r.nomor_hak_asli LIKE ? "
-        "OR r.nomor_berkas LIKE ?) ORDER BY r.tahun DESC LIMIT 15",
-        ["%" + q + "%", "%" + q + "%", "%" + q + "%"]).fetchall()
+        "OR r.nomor_berkas LIKE ?) ORDER BY (r.sumber = ?) DESC, r.tahun DESC LIMIT 15",
+        ["%" + q + "%", "%" + q + "%", "%" + q + "%", SUMBER_OPNAME]).fetchall()
     kon.close()
-    return JSONResponse([{
-        "tahun": r["tahun"],
-        "nomor_berkas": r["nomor_berkas"],
-        "nomor_hak": r["nomor_hak"] or r["nomor_hak_asli"],
-        "wilayah_id": r["wilayah_id"],
-        "nama_desa": r["nama_desa"] or r["desa_teks"],
-        "nama_kecamatan": r["nama_kecamatan"] or r["kecamatan_teks"],
-        "jenis_hak": r["jenis_hak"],
-        "nama_pemegang": r["nama_pemegang"],
-        "luas": r["luas"],
-        "sudah_diserahkan": r["sudah_diserahkan"],
-        "tipologi": r["tipologi"],
-        "catatan_kode": r["catatan_kode"],
-        "catatan": r["catatan"],
-    } for r in baris])
+    return JSONResponse([baris_borang_opname(request, r) for r in baris])
 
 
 async def opname_cek_tipologi(request: Request):
@@ -4320,26 +4344,45 @@ async def opname_cek_tipologi(request: Request):
     return JSONResponse(a or {"status": None, "disarankan": [], "alasan": []})
 
 
-def pesan_opname_ganda(kon, wilayah_id, tahun, nomor_berkas, nama_pemegang):
-    """Pesan galat bila berkas yang sama (desa, tahun, nomor berkas, nama
-    pemegang -- aturan yang sama dengan kunci_gabung) sudah tercatat di Opname;
-    None bila belum. Mencegah input ulang yang nanti harus digabung lagi."""
-    baru = {"nomor_berkas": nomor_berkas, "tahun": str(tahun), "nama_pemegang": nama_pemegang,
-            "wilayah_id": wilayah_id, "desa_teks": None}
-    k = kunci_gabung(baru)
+def cari_opname_ganda(kon, wilayah_id, tahun, nomor_berkas, nama_pemegang):
+    """Baris Opname yang sudah memuat berkas yang sama (desa, tahun, nomor
+    berkas, nama pemegang -- aturan yang sama dengan kunci_gabung), atau None."""
+    k = kunci_gabung({"nomor_berkas": nomor_berkas, "tahun": str(tahun),
+                      "nama_pemegang": nama_pemegang, "wilayah_id": wilayah_id,
+                      "desa_teks": None})
     if k is None:
         return None
     for r in kon.execute(
-            "SELECT * FROM residu WHERE sumber = ? AND wilayah_id = ? ORDER BY id",
+            SQL_RESIDU + " WHERE r.sumber = ? AND r.wilayah_id = ? ORDER BY r.id",
             (SUMBER_OPNAME, wilayah_id)).fetchall():
         if kunci_gabung(r) == k:
-            oleh = r["diubah_oleh"] or "petugas lain"
-            pada = (r["diubah_pada"] or "")[:10]
-            return ("Berkas %s/%s atas nama %s sudah tercatat (oleh %s%s). Tidak "
-                    "ditambahkan lagi supaya tidak ganda: cari berkas itu di Daftar "
-                    "residu lalu pakai Ubah untuk menambah tipologi atau catatannya."
-                    % (k[2], k[1], nama_pemegang, oleh, ", " + pada if pada else ""))
+            return r
     return None
+
+
+def pesan_opname_ganda(r):
+    pada = (r["diubah_pada"] or "")[:10]
+    return ("Berkas %s atas nama %s sudah tercatat (terakhir diubah %s%s), jadi "
+            "tidak ditambahkan lagi sebagai baris baru."
+            % (r["nomor_berkas"], r["nama_pemegang"], r["diubah_oleh"] or "petugas lain",
+               ", " + pada if pada else ""))
+
+
+async def opname_cek_ganda(request: Request):
+    """Dipanggil borang Tambah baris sebelum menyimpan: bila berkasnya sudah
+    tercatat, borang beralih ke mode Ubah pada baris itu dan isian yang sudah
+    diketik petugas tetap dipakai (tidak hilang, tidak jadi baris ganda)."""
+    tahun = request.path_params["tahun"]
+    form = await request.form()
+    wid = form.get("wilayah_id") or ""
+    kon = db.sambung()
+    r = cari_opname_ganda(kon, int(wid), tahun, form.get("nomor_berkas"),
+                          form.get("nama_pemegang")) if wid.isdigit() else None
+    kon.close()
+    if r is None:
+        return JSONResponse({"baris": None})
+    return JSONResponse({"baris": baris_borang_opname(request, r),
+                         "pesan": pesan_opname_ganda(r)})
 
 
 async def opname_simpan_baris(request: Request):
@@ -4383,12 +4426,16 @@ async def opname_simpan_baris(request: Request):
             luas = baca_luas(form.get("luas"))
         except ValueError as e:
             galat = str(e)
-    if not galat:
-        galat = pesan_opname_ganda(kon, w["id"], tahun, nomor_berkas, nama_pemegang)
     if galat:
         kon.close()
         return RedirectResponse(
             "/opname/%d?galat=%s" % (tahun, quote(galat, safe="")), status_code=303)
+    # pengaman bila cek-ganda di borang terlewat: buka baris yang sudah ada
+    lama = cari_opname_ganda(kon, w["id"], tahun, nomor_berkas, nama_pemegang)
+    if lama is not None:
+        kon.close()
+        return RedirectResponse("/opname/%d?ubah=%d&galat=%s" % (
+            tahun, lama["id"], quote(pesan_opname_ganda(lama), safe="")), status_code=303)
 
     siapa = petugas_aktif(request)
     bidang_id = None
@@ -6686,6 +6733,7 @@ rute = [
     Route("/opname/{tahun:int}", opname_halaman_tahun),
     Route("/opname/{tahun:int}/baris.json", opname_baris_json),
     Route("/opname/{tahun:int}/baris", opname_simpan_baris, methods=["POST"]),
+    Route("/opname/{tahun:int}/cek-ganda", opname_cek_ganda, methods=["POST"]),
     Route("/opname/{tahun:int}/{residu_id:int}/ubah", opname_ubah_baris, methods=["POST"]),
     Route("/opname/{tahun:int}/{residu_id:int}/setujui-tipologi", opname_setujui_tipologi,
           methods=["POST"]),
@@ -6730,6 +6778,7 @@ templates.env.filters["angka"] = format_angka
 templates.env.filters["tanggal"] = laporan.tanggal_id
 templates.env.globals["persen"] = persen
 templates.env.globals["hari_ini"] = hari_ini
+templates.env.globals["SUMBER_OPNAME"] = SUMBER_OPNAME
 templates.env.globals["versi_gaya"] = versi_gaya
 
 

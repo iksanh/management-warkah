@@ -135,6 +135,21 @@
                  inputmode="numeric" pattern="[0-9.]{1,10}" maxlength="10"
                  value="{{ r.luas if r.luas is not none else '' }}" placeholder="mis. 250">
         </div>
+        {% if r.tipologi and r.sumber == SUMBER_OPNAME %}
+        {% set tip_lama = r.tipologi.split(',') | map('trim') | list %}
+        <div class="bidang-isian">
+          <label>Tipologi permasalahan <span class="kecil redup">(sekarang <b class="tipologi-kini">{{ tip_lama | join(', ') }}</b>; boleh lebih dari satu)</span></label>
+          <input type="hidden" name="isian_tipologi" value="1">
+          <div class="pilih-tipologi">
+            {% for t in daftar_tipologi %}
+              <label class="pilih-catatan" title="{{ t.nama or t.kelompok }}">
+                <input type="checkbox" name="tipologi_koreksi" value="{{ t.kode }}" {{ 'checked' if t.kode in tip_lama }}>
+                <span><b class="mono">{{ t.kode }}</b>{{ ' — ' ~ t.nama if t.nama }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
         {% if admin and r.tahun %}
         {# koreksi tahun yang sudah terisi: khusus admin, tercatat di log #}
         <div class="bidang-isian">
@@ -214,7 +229,7 @@
                 {% endfor %}
               </div>
             {% endif %}
-            <p class="petunjuk">Boleh dikosongkan. Sekali tersimpan, isian ini terkunci.</p>
+            <p class="petunjuk">Boleh dikosongkan. Sekali tersimpan, isian ini terkunci (kecuali tipologi).</p>
           </fieldset>
         {% endif %}
         </div>

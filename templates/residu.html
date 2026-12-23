@@ -845,6 +845,8 @@ document.querySelectorAll('.modal-rinci').forEach(function (dialog) {
               td.textContent = k === 'luas' ? Number(v).toLocaleString('id-ID') : v;
             }
           }
+          var kini = k === 'tipologi' && borang.querySelector('.tipologi-kini');
+          if (kini) { kini.textContent = v.split(',').join(', '); }
           // nama pemegang & luas tetap bisa dikoreksi lagi, jadi tidak dikunci
           if (k === 'nama_pemegang' || k === 'luas') { return; }
           borang.querySelectorAll('[name="' + k + '"]').forEach(function (isian) {
